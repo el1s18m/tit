@@ -100,10 +100,38 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                 audit?.Write(result.Ok ? "TOOL_CALL_ALLOWED" : "TOOL_CALL_DENIED",
                     session.Id, session.ClientId, call.Name, result.Error?.Code);
 
-                if (result.Ok && call.Name == "confirmations.request_payment")
+                if (!result.Ok)
+                {
+                    var code = result.Error?.Code ?? "BANK_ERROR";
+                    blocks.Add(new TurnBlock("error",
+                        Guard.OutputGuard.Sanitize(
+                            $"Не удалось выполнить {call.Name}: {code}. {result.Error?.Message}")));
+                    session.Messages.Add(new ChatMessage("tool",
+                        Guard.UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result))));
+                    continue;
+                }
+
+                if (call.Name == "confirmations.request_payment")
                 {
                     session.State = "AWAIT_CONFIRM";
                     session.Step = "AWAIT_CONFIRM";
+                }
+
+                if (call.Name == "confirmations.get_status"
+                    && string.Equals(result.Data?["status"]?.GetValue<string>(), "UNKNOWN",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    session.State = "AWAIT_RECONCILE";
+                    session.Step = "AWAIT_RECONCILE";
+                    blocks.Add(new TurnBlock("text",
+                        "Платёж отправлен, но банк не подтвердил результат. Статус уточняется — не повторяйте подпись."));
+                    blocks.Add(new TurnBlock("choices", Data: JsonSerializer.SerializeToNode(new
+                    {
+                        options = new[]
+                        {
+                            new { action = "documents.get", label = "Сверить документ в банке" }
+                        }
+                    })));
                 }
 
                 blocks.Add(new TurnBlock("data", Data: JsonSerializer.SerializeToNode(result)));
