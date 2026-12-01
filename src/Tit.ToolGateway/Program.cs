@@ -1,6 +1,15 @@
-var builder = WebApplication.CreateBuilder(args);
-var app = builder.Build();
+namespace Tit.ToolGateway;
 
-app.MapGet("/", () => "Hello World!");
+/// <summary>Gateway host. Kept in a namespace so it cannot collide with the mock's global Program.</summary>
+public partial class Program
+{
+    public static void Main(string[] args)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+        var app = builder.Build();
 
-app.Run();
+        app.MapGet("/", () => "Tit.ToolGateway");
+
+        app.Run();
+    }
+}
