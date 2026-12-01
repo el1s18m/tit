@@ -37,6 +37,8 @@ public partial class Program
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<SessionStore>();
         builder.Services.AddSingleton<ToolCatalogCache>();
+        builder.Services.AddSingleton<Audit.AuditWriter>(_ => new Audit.AuditWriter(
+            Path.Combine(AppContext.BaseDirectory, "audit", Audit.AuditWriter.FileName)));
         builder.Services.AddSingleton<IMcpToolClient, McpToolClient>();
         builder.Services.AddSingleton<ToolLoop>();
 

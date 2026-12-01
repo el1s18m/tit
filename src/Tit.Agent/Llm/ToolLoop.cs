@@ -19,7 +19,7 @@ public sealed record TurnResult(
 /// The bounded agent loop (L7): the model may only propose calls from the exposed set;
 /// everything else is refused deterministically. At most <c>MaxSteps</c> tool rounds run.
 /// </summary>
-public sealed class ToolLoop(IChatModel model, IMcpToolClient tools)
+public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.AuditWriter? audit = null)
 {
     public const int MaxSteps = 8;
 
@@ -75,24 +75,30 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools)
             foreach (var call in response.ToolCalls)
             {
                 trace.Add($"TOOL_CALL_PROPOSED:{call.Name}");
+                audit?.Write("TOOL_CALL_PROPOSED", session.Id, session.ClientId, call.Name);
 
                 if (!names.Contains(call.Name))
                 {
                     trace.Add($"TOOL_NOT_ALLOWED:{call.Name}");
+                    audit?.Write("TOOL_CALL_DENIED", session.Id, session.ClientId, call.Name,
+                        "TOOL_NOT_ALLOWED");
                     blocks.Add(new TurnBlock("error",
                         $"Инструмент «{call.Name}» недоступен. Доступны только активные инструменты."));
                     session.Messages.Add(new ChatMessage("tool",
-                        JsonSerializer.Serialize(ToolResult.FailResult(
-                            "TOOL_NOT_ALLOWED",
-                            $"Инструмент «{call.Name}» отсутствует в активном наборе.",
-                            false,
-                            ToolMeta.Create(Guid.NewGuid().ToString("N"))))));
+                        Guard.UntrustedContent.Wrap("tool-error",
+                            JsonSerializer.Serialize(ToolResult.FailResult(
+                                "TOOL_NOT_ALLOWED",
+                                $"Инструмент «{call.Name}» отсутствует в активном наборе.",
+                                false,
+                                ToolMeta.Create(Guid.NewGuid().ToString("N")))))));
                     return new TurnResult(blocks, trace, false);
                 }
 
                 calledTool = true;
                 var result = await tools.CallAsync(call.Name, call.Arguments, session.AccessToken, ct);
                 trace.Add(result.Ok ? $"TOOL_CALL_ALLOWED:{call.Name}" : $"TOOL_CALL_DENIED:{call.Name}:{result.Error?.Code}");
+                audit?.Write(result.Ok ? "TOOL_CALL_ALLOWED" : "TOOL_CALL_DENIED",
+                    session.Id, session.ClientId, call.Name, result.Error?.Code);
 
                 if (result.Ok && call.Name == "confirmations.request_payment")
                 {
@@ -101,7 +107,8 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools)
                 }
 
                 blocks.Add(new TurnBlock("data", Data: JsonSerializer.SerializeToNode(result)));
-                session.Messages.Add(new ChatMessage("tool", JsonSerializer.Serialize(result)));
+                session.Messages.Add(new ChatMessage("tool",
+                    Guard.UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result))));
             }
 
             if (calledTool && step + 1 >= MaxSteps)
