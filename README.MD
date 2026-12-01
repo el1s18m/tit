@@ -209,6 +209,11 @@ tit/
 | `GET` | `/api/agent/v1/sessions/{id}/trace` | Трасса шагов для «почему так?» |
 | `GET` | `/health` | Живость |
 
+> **v2 (§12, вариант A):** подтверждение идёт не через агент, а напрямую в
+> `Tit.ToolGateway`: `POST /api/gateway/v1/confirmations/{tokenId}` с JWT пользователя.
+> Строка `…/sessions/{id}/confirmations/…` выше остаётся только как устаревший facade
+> и в безопасности не участвует.
+
 Ответ на сообщение — не строка, а блоки, которые любой фронт отрисует по-своему:
 
 ```json
@@ -507,29 +512,38 @@ confirm-токена, подпись, отмену по TTL, ошибки. Эт�
 ### 12.2. Компоненты и границы
 
 ```
-┌──────────┐  REST/SSE + JWT   ┌───────────────────────────┐
-│   UI     │──────────────────►│ Tit.Agent                 │
-│ dev-chat │◄──────────────────│ · LLM tool-loop (Ollama)  │
-│ bank-app │                   │ · PromptBuilder           │
-└──────────┘                   │ · MCP client + cache      │
-                               │ · Input/Output guard      │
-                               │ · Sessions, Audit, Trace  │
-                               │   (кредов банка нет)      │
-                               └─────────────┬─────────────┘
-                                             │ MCP (streamable HTTP)
-                               ┌─────────────▼─────────────┐
-                               │ Tit.ToolGateway           │
-                               │ · Tool registry (MCP)     │
-                               │ · Policy engine           │
-                               │ · ConfirmationService     │
-                               │ · IBanApiClient + JWT     │
-                               │ · Audit                   │
-                               └─────────────┬─────────────┘
-                                             │ HTTPS + JWT
-                               ┌─────────────▼─────────────┐
-                               │ Tit.BankMock              │
-                               └───────────────────────────┘
+┌──────────┐  REST/SSE + JWT (чат)     ┌───────────────────────────┐
+│   UI     │──────────────────────────►│ Tit.Agent                 │
+│ dev-chat │◄──────────────────────────│ · LLM tool-loop (Ollama)  │
+│ bank-app │                           │ · MCP client + cache      │
+│          │                           │ · PromptBuilder, Guard    │
+│          │                           │ · Sessions, Audit, Trace  │
+│          │                           │   (кредов банка нет)      │
+│          │                           └─────────────┬─────────────┘
+│          │  HTTP + JWT (approve)                   │ MCP (streamable HTTP)
+│          │─────────────────────────┐               │
+└──────────┘                         ▼               ▼
+                     ┌───────────────────────────────────────────┐
+                     │ Tit.ToolGateway                           │
+                     │ · Tool registry (MCP)  · Policy engine    │
+                     │ · ConfirmationService  · IBanApiClient    │
+                     │ · Audit                                   │
+                     └───────────────────┬───────────────────────┘
+                                         │ HTTPS + JWT
+                             ┌───────────▼───────────┐
+                             │ Tit.BankMock          │
+                             └───────────────────────┘
 ```
+
+**Два канала наружу (вариант A).**
+
+- **Диалог** — `UI → Agent` по REST/SSE (§4): сообщения, блоки ответа, трасса.
+- **Деньги** — `UI → ToolGateway` по HTTP: `POST /api/gateway/v1/confirmations/{id}`
+  с JWT пользователя. Agent в этом пути не участвует.
+
+MCP наружу не торчит: это внутренний транспорт `Agent ↔ Gateway`. Так фронтенд не может
+инициировать необратимое через агента, а агент не является доверенной стороной
+подтверждения.
 
 | Компонент | Отвечает за | Чего не делает |
 |---|---|---|
@@ -761,6 +775,8 @@ src/
 │   │   ├── ToolCallValidator.cs   # схема, состояние, scope, лимиты
 │   │   ├── OwnershipGuard.cs      # client_id/счёт из токена
 │   │   └── ExposurePolicy.cs      # core / by-state / discovery
+│   ├── Endpoints/
+│   │   └── ConfirmEndpoint.cs     # POST /api/gateway/v1/confirmations/{id} (UI→Gateway)
 │   ├── Confirmations/
 │   │   ├── ConfirmationService.cs # токен, hash, TTL, single-use
 │   │   └── CanonicalDraft.cs
@@ -770,7 +786,7 @@ src/
 │   └── Audit/
 │
 └── Tit.Agent/                     # оркестрация и LLM, без банка
-    ├── Api/                       # + confirm-facade (пересылает JWT как есть)
+    ├── Api/                       # чат, трасса; approve сюда не ходит
     ├── Llm/
     │   ├── IChatModel.cs
     │   ├── OllamaChatModel.cs
@@ -796,6 +812,9 @@ src/
 
 ### 12.8. План реализации
 
+> Пошаговый план с задачами, сигнатурами, тестами и коммитами —
+> `docs/superpowers/plans/2026-12-01-agent-tool-gateway-v2.md`.
+
 | Этап | Результат | Приёмка |
 |---|---|---|
 | 0 | Зафиксировать контракты: таксономия, дескриптор, конверт результата, формат токена, версия MCP | тест: в каталоге нет `sign`/`transfer`/`approve` |
@@ -812,6 +831,7 @@ src/
 
 | Вопрос | Решение по умолчанию | Почему |
 |---|---|---|
+| Топология наружу | A: чат — `UI→Agent` REST/SSE; approve — `UI→Gateway` HTTP; MCP внутренний | agent не в пути денег, чат не ломаем |
 | MCP-транспорт | streamable HTTP; stdio — локально | отдельный деплой и аудит; stdio проще для отладки |
 | Модель | локальная Ollama с поддержкой `tool_calls` | ТЗ п. 5.1: публичные LLM запрещены |
 | Модель не умеет tool-calling | `RulePlanner` как fallback | демо живёт на любой машине |
