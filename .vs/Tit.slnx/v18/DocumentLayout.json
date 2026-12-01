@@ -1,0 +1,49 @@
+{
+  "Version": 1,
+  "WorkspaceRootPath": "C:\\Users\\el1s18m\\Desktop\\tit\\",
+  "Documents": [
+    {
+      "AbsoluteMoniker": "D:0:0:{60ED0474-4742-1BF0-2059-6B387ED2E9AB}|src\\Tit.BankMock\\Tit.BankMock.csproj|c:\\users\\el1s18m\\desktop\\tit\\src\\tit.bankmock\\tit.bankmock.csproj||{FA3CD31E-987B-443A-9B81-186104E8DAC1}|",
+      "RelativeMoniker": "D:0:0:{60ED0474-4742-1BF0-2059-6B387ED2E9AB}|src\\Tit.BankMock\\Tit.BankMock.csproj|solutionrelative:src\\tit.bankmock\\tit.bankmock.csproj||{FA3CD31E-987B-443A-9B81-186104E8DAC1}|"
+    }
+  ],
+  "DocumentGroupContainers": [
+    {
+      "Orientation": 0,
+      "VerticalTabListWidth": 256,
+      "DocumentGroups": [
+        {
+          "DockedWidth": 200,
+          "SelectedChildIndex": 0,
+          "Children": [
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "Tit.BankMock",
+              "DocumentMoniker": "C:\\Users\\el1s18m\\Desktop\\tit\\src\\Tit.BankMock\\Tit.BankMock.csproj",
+              "RelativeDocumentMoniker": "src\\Tit.BankMock\\Tit.BankMock.csproj",
+              "ToolTip": "C:\\Users\\el1s18m\\Desktop\\tit\\src\\Tit.BankMock\\Tit.BankMock.csproj",
+              "RelativeToolTip": "src\\Tit.BankMock\\Tit.BankMock.csproj",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000758|",
+              "WhenOpened": "2026-12-01T10:55:08.242Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:128:0:{75188d03-9892-4ae2-abf1-207126247ce5}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{1c4feeaa-4718-4aa9-859d-94ce25d182ba}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{aa2115a1-9712-457b-9047-dbb71ca2cdd2}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

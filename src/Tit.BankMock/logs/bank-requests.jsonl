@@ -1,0 +1,14 @@
+{"ts":"2026-12-01T10:52:50.6556044+00:00","requestId":"6c5d3b77-60a6-4313-a8c8-a10dcc6c9aa7","method":"GET","path":"/api/v1/clients/999999","status":200,"durationMs":289,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:52:50.7271411+00:00","requestId":"7bc1ca97-4bd7-4c71-bbe8-d2488fe62a32","method":"GET","path":"/api/v1/nope","status":404,"durationMs":0,"clientId":null}
+{"ts":"2026-12-01T10:52:50.7505694+00:00","requestId":"5c23685d-b82a-4066-b955-a56d2880bfdf","method":"PATCH","path":"/api/v1/clients/2000000020/documents/20095192","status":200,"durationMs":5,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:52:50.9278628+00:00","requestId":"not-a-uuid","method":"GET","path":"/api/v1/clients/2000000020","status":200,"durationMs":144,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:52:59.4543736+00:00","requestId":"c46833d4-e874-4be2-aa9e-eb4bcad13a3c","method":"GET","path":"/api/v1/clients/999999","status":200,"durationMs":3,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:53:23.1496804+00:00","requestId":"9c5efd85-a410-485e-a550-a5d951488c37","method":"PATCH","path":"/api/v1/clients/2000000020/documents/20095192","status":200,"durationMs":5,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:53:23.2019703+00:00","requestId":"1191aa37-7f33-421e-a9b0-fbc8f84e153f","method":"GET","path":"/api/v1/clients/abc","status":404,"durationMs":0,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:53:35.8531459+00:00","requestId":"e2e-create","method":"POST","path":"/api/v1/clients/2000000020/documents","status":201,"durationMs":626,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:53:35.993208+00:00","requestId":"e2e-create","method":"POST","path":"/api/v1/clients/2000000020/documents","status":201,"durationMs":127,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:53:36.1813664+00:00","requestId":"ca147107-aecb-4149-9a11-fe577676fa65","method":"PATCH","path":"/api/v1/clients/2000000020/documents/20095222","status":200,"durationMs":176,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:53:36.204018+00:00","requestId":"1cc94fb7-8f23-40c5-be7b-d97bd73fa0ac","method":"POST","path":"/api/v1/clients/2000000020/documents/20095222/sign","status":200,"durationMs":15,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:53:36.2520574+00:00","requestId":"04340903-a409-4e58-9110-3ad0dd87c500","method":"GET","path":"/api/v1/clients/2000000020/documents","status":200,"durationMs":32,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:53:36.275115+00:00","requestId":"0659609a-989c-4656-9569-076cce5979f6","method":"GET","path":"/api/v1/clients/2000000020","status":500,"durationMs":1,"clientId":"2000000020"}
+{"ts":"2026-12-01T10:53:36.3584281+00:00","requestId":"6fdb8125-ff5d-44b4-8eff-b37d35b77d4e","method":"GET","path":"/api/v1/clients/2000000020","status":200,"durationMs":60,"clientId":"2000000020"}
