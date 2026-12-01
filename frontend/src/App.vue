@@ -71,7 +71,7 @@ async function loadBank(id = clientId.value) {
     documents.value = result.documents
     online.value = true
   } catch {
-    if (api === active) connectionError.value = 'API недоступен. Показаны данные из main в режиме просмотра.'
+    if (api === active) connectionError.value = 'API недоступен. Показаны данные из main.'
   } finally {
     if (api === active) loading.value = false
   }
@@ -387,7 +387,7 @@ function openService(title: string) {
           <h2 id="modal-heading">{{ editingId ? 'Редактировать платёж' : 'Новый платёж' }}</h2>
           <p>Платёжное поручение в BYN</p>
           <form class="payment-form" @submit.prevent="savePayment(true)">
-            <fieldset :disabled="saving || !online">
+            <fieldset :disabled="saving">
               <label>Счёт списания<select v-model="paymentAccount"><option v-for="item in accounts.filter(item => item.currency === 'BYN')" :key="item.number" :value="item.number">{{ item.number }}</option></select></label>
               <label>Получатель из справочника<select v-model="payeeIndex" @change="selectPayee"><option value="">Ввести вручную</option><option v-for="(payee, index) in counterparties" :key="payee.account" :value="String(index)">{{ payee.name }} · {{ payee.unp }}</option></select></label>
               <label>Наименование получателя<input v-model="form.name" maxlength="120"></label>
@@ -395,9 +395,12 @@ function openService(title: string) {
               <label>IBAN получателя<input v-model="form.iban" maxlength="34"></label>
               <div class="form-pair"><label>Номер документа<input v-model="form.number" maxlength="30"></label><label>Сумма в BYN<input v-model="form.amount" inputmode="decimal" maxlength="12" placeholder="0,00"></label></div>
               <label>Назначение платежа<textarea v-model="form.purpose" maxlength="240" rows="2"></textarea></label>
-              <div class="dialog-actions"><button type="button" class="secondary" @click="savePayment(false)">В черновики</button><button class="primary">На подпись</button></div>
+              <div class="dialog-actions"><button type="button" class="secondary" :disabled="!online" @click="savePayment(false)">В черновики</button><button class="primary" :disabled="!online">На подпись</button></div>
             </fieldset>
-            <p v-if="!online" role="status">Для сохранения запустите банковский мок.</p>
+            <div v-if="!online">
+              <p role="status">{{ loading ? 'Подключаемся к банковскому моку. Поля можно заполнить сейчас.' : 'Поля можно заполнить. Для сохранения запустите банковский мок и повторите подключение.' }}</p>
+              <button v-if="!loading" type="button" class="secondary" @click="loadBank()">Повторить подключение</button>
+            </div>
             <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
           </form>
         </template>
