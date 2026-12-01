@@ -73,3 +73,5 @@ C:\Users\el1s18m\Desktop\tit\src\Tit.BankMock\bin\Debug\net10.0\Fixtures\balance
 C:\Users\el1s18m\Desktop\tit\src\Tit.BankMock\bin\Debug\net10.0\Fixtures\clients.json
 C:\Users\el1s18m\Desktop\tit\src\Tit.BankMock\bin\Debug\net10.0\Fixtures\counterparties.json
 C:\Users\el1s18m\Desktop\tit\src\Tit.BankMock\bin\Debug\net10.0\Fixtures\documents.json
+C:\Users\el1s18m\Desktop\tit\src\Tit.BankMock\bin\Debug\net10.0\Tit.Bank.Contracts.dll
+C:\Users\el1s18m\Desktop\tit\src\Tit.BankMock\bin\Debug\net10.0\Tit.Bank.Contracts.pdb

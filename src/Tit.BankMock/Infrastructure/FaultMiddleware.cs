@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Tit.BankMock.Contracts;
+using Tit.Bank.Contracts;
 
 namespace Tit.BankMock.Infrastructure;
 

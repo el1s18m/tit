@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
-using Tit.BankMock.Contracts;
+using Tit.Bank.Contracts;
 using Tit.BankMock.Data;
 using Tit.BankMock.Data.Entities;
 using Tit.BankMock.Domain;

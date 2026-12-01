@@ -1,5 +1,5 @@
 using Tit.BankMock.Auth;
-using Tit.BankMock.Contracts;
+using Tit.Bank.Contracts;
 using Tit.BankMock.Domain;
 
 namespace Tit.BankMock.Endpoints;
