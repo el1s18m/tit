@@ -35,6 +35,12 @@ public partial class Program
             });
         builder.Services.AddAuthorization();
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+        {
+            var origins = configuration.GetSection("Cors:Origins").Get<string[]>()
+                          ?? ["http://localhost:5173", "http://localhost:4173"];
+            policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
+        }));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<SessionStore>();
         builder.Services.AddSingleton<ToolCatalogCache>();
@@ -44,7 +50,7 @@ public partial class Program
         builder.Services.AddSingleton<ToolLoop>();
 
         builder.Services.AddHttpClient("gateway", http =>
-            http.BaseAddress = new Uri(configuration["Gateway:BaseUrl"] ?? "http://localhost:5090"));
+            http.BaseAddress = new Uri(configuration["Gateway:BaseUrl"] ?? "http://localhost:5021"));
 
         if (bool.TryParse(configuration["Agent:Llm:Enabled"], out var llmEnabled) && llmEnabled)
             builder.Services.AddHttpClient<IChatModel, OpenAiChatModel>();
@@ -53,6 +59,7 @@ public partial class Program
 
         var app = builder.Build();
 
+        app.UseCors();
         app.UseAuthentication();
         app.UseAuthorization();
 

@@ -46,10 +46,17 @@ public partial class Program
             });
         builder.Services.AddAuthorization();
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+        {
+            var origins = configuration.GetSection("Cors:Origins").Get<string[]>()
+                          ?? ["http://localhost:5173", "http://localhost:4173"];
+            policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
+        }));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<ClientTokenService>();
         builder.Services.AddSingleton<BankTokenService>();
-        builder.Services.AddSingleton<CabinetService>();        builder.Services.AddSingleton<DraftStore>();
+        builder.Services.AddSingleton<CabinetService>();
+        builder.Services.AddSingleton<DraftStore>();
         builder.Services.AddSingleton<ConfirmationService>();
         builder.Services.AddSingleton<IBankApiClient>(_ => new HttpBankApiClient(new HttpClient
         {
@@ -81,6 +88,7 @@ public partial class Program
 
         var app = builder.Build();
 
+        app.UseCors();
         app.UseAuthentication();
         app.UseAuthorization();
 
