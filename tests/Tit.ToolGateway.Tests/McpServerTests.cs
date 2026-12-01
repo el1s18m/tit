@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using Tit.BankMock.Auth;
+using Tit.ToolGateway.Auth;
 using Tit.ToolGateway.Bank;
 
 namespace Tit.ToolGateway.Tests;
@@ -19,7 +19,7 @@ public sealed class GatewayHost : WebApplicationFactory<Tit.ToolGateway.Program>
     public FakeBankApiClient Bank { get; } = new();
 
     public string TokenFor(long clientId = 2000000020) =>
-        new TokenService(new ConfigurationBuilder().Build()).Create(clientId, 1100000025);
+        new ClientTokenService(new ConfigurationBuilder().Build()).Create(clientId, 1100000025);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
