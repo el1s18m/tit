@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Tit.BankMock.Auth;
 using Tit.BankMock.Data;
+using Tit.BankMock.Domain;
 using Tit.BankMock.Endpoints;
 using Tit.BankMock.Infrastructure;
 
@@ -10,6 +11,7 @@ var dbPath = builder.Configuration["Database:Path"] ?? "bank.db";
 builder.Services.AddDbContext<BankDbContext>(options =>
     options.UseSqlite($"Data Source={dbPath}"));
 builder.Services.AddMockAuth(builder.Configuration);
+builder.Services.AddScoped<IdempotencyService>();
 
 var app = builder.Build();
 

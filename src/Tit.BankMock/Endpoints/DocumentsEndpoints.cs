@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Tit.BankMock.Contracts;
 using Tit.BankMock.Data;
@@ -11,13 +13,201 @@ namespace Tit.BankMock.Endpoints;
 
 public static class DocumentsEndpoints
 {
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private static readonly HashSet<string> AllowedAttributes = new(StringComparer.Ordinal)
+    {
+        "PAYMENT_TYPE", "PAYMENT_URGENCY", "CHARGES_TYPE",
+        "COMMON_COLUMNS_DOC_DATE", "COMMON_COLUMNS_DOC_NUMBER", "COMMON_COLUMNS_DOC_REFERENCE",
+        "COMMON_COLUMNS_CUSTOMER_UNP", "COMMON_COLUMNS_CUSTOMER_ACCOUNT",
+        "COMMON_COLUMNS_CUSTOMER_CURRENCY_CODE", "COMMON_COLUMNS_AMOUNT", "PAYMENT_PURPOSE",
+        "COMMON_COLUMNS_CONTRAGENT", "COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER",
+        "COMMON_COLUMNS_CONTRAGENT_ACCOUNT", "CONTRAGENT_BANK_NAME",
+        "COMMON_COLUMNS_CONTRAGENT_BANK_BIC", "COMMON_COLUMNS_CONTRAGENT_BANK_COUNTRY_CODE",
+        "COMMON_COLUMNS_DATE_RECEIVED", "COMMON_COLUMNS_DATE_EXECUTION"
+    };
+
+    private static readonly HashSet<string> ServiceTypes = new(StringComparer.Ordinal)
+    {
+        "MOBILE_CLIENT", "INTERNET_CLIENT"
+    };
+
     public static IEndpointRouteBuilder MapDocumentsEndpoints(this IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api/v1").RequireAuthorization();
 
         api.MapGet("/clients/{id:long}/documents", GetDocumentsAsync);
+        api.MapPost("/clients/{id:long}/documents", CreateDocumentAsync);
+        api.MapPatch("/clients/{id:long}/documents/{documentId:long}", PatchDocumentAsync);
 
         return app;
+    }
+
+    private static async Task<IResult> CreateDocumentAsync(
+        long id,
+        CreateDocumentRequest? request,
+        [FromHeader(Name = "X-Idempotency-Key")] string? idempotencyKey,
+        ClaimsPrincipal user,
+        BankDbContext db,
+        IdempotencyService idempotency,
+        CancellationToken ct)
+    {
+        var exists = await db.Clients.AnyAsync(c => c.Id == id, ct);
+        if (!exists)
+            throw new BankApiException(404, $"Клиент с id={id} не найден в системе");
+
+        user.EnsureOwnClient(id);
+
+        if (request is null)
+            throw new BankApiException(400, "Тело запроса обязательно");
+
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
+            throw new BankApiException(400, "Заголовок X-Idempotency-Key обязателен");
+
+        if (!string.Equals(request.DocType, "PAYDOCBY", StringComparison.Ordinal))
+            throw new BankApiException(400, "Поддерживается только docType=PAYDOCBY");
+
+        if (request.ServiceType is null || !ServiceTypes.Contains(request.ServiceType))
+            throw new BankApiException(400, "serviceType должен быть MOBILE_CLIENT или INTERNET_CLIENT");
+
+        if (request.CustomerCreatorId is null or <= 0)
+            throw new BankApiException(400, "customerCreatorId обязателен");
+
+        var subject = long.TryParse(user.FindFirst("sub")?.Value, out var sub) ? sub : (long?)null;
+        if (subject != request.CustomerCreatorId)
+            throw new BankApiException(403,
+                $"У пользователя customerCreatorId={request.CustomerCreatorId} нет прав на создание документов");
+
+        var requestHash = IdempotencyService.Hash(
+            $"{id}|PAYDOCBY|{request.ServiceType}|{request.CustomerCreatorId}");
+
+        var stored = await idempotency.FindAsync(idempotencyKey, requestHash, ct);
+        if (stored is not null)
+        {
+            var replay = JsonSerializer.Deserialize<JsonElement>(stored.Body, Json);
+            var replayId = replay.GetProperty("id").GetInt64();
+            return Results.Created($"/api/v1/clients/{id}/documents/{replayId}", replay);
+        }
+
+        var nextId = (await db.Documents.MaxAsync(d => (long?)d.Id, ct) ?? 20095191) + 1;
+        var postId = long.TryParse(user.FindFirst("post_id")?.Value, out var p) ? p : (long?)null;
+
+        var document = DocumentFactory.Create(id, nextId, request.CustomerCreatorId.Value, postId);
+        db.Documents.Add(document);
+        await db.SaveChangesAsync(ct);
+
+        var body = JsonSerializer.Serialize(new { id = nextId }, Json);
+        await idempotency.SaveAsync(idempotencyKey, requestHash, 201, body, ct);
+
+        return Results.Created($"/api/v1/clients/{id}/documents/{nextId}", new { id = nextId });
+    }
+
+    private static async Task<IResult> PatchDocumentAsync(
+        long id,
+        long documentId,
+        PatchDocumentRequest? request,
+        ClaimsPrincipal user,
+        BankDbContext db,
+        CancellationToken ct)
+    {
+        var clientExists = await db.Clients.AnyAsync(c => c.Id == id, ct);
+        if (!clientExists)
+            throw new BankApiException(404, $"Клиент с id={id} не найден в системе");
+
+        user.EnsureOwnClient(id);
+
+        var document = await db.Documents
+            .Include(d => d.Attributes)
+            .FirstOrDefaultAsync(d => d.Id == documentId && d.ClientId == id, ct);
+
+        if (document is null)
+            throw new BankApiException(404, $"Документ id={documentId} не найден у клиента {id}");
+
+        if (!StatusCatalog.IsEditable(document.StatusId))
+            throw new BankApiException(409,
+                $"Редактирование запрещено: документ id={documentId} находится в статусе '{StatusCatalog.Name(document.StatusId)}' ({document.StatusId})");
+
+        if (request?.Attributes is null)
+            throw new BankApiException(400, "Поле attributes обязательно");
+
+        var incoming = request.Attributes;
+
+        if (incoming.Count == 0)
+            throw new BankApiException(400, "Передайте хотя бы один атрибут");
+
+        if (incoming.Any(a => string.IsNullOrWhiteSpace(a.EnumName)))
+            throw new BankApiException(400, "У каждого атрибута должен быть enumName");
+
+        var duplicate = incoming
+            .GroupBy(a => a.EnumName!, StringComparer.Ordinal)
+            .FirstOrDefault(g => g.Count() > 1);
+
+        if (duplicate is not null)
+            throw new BankApiException(400, $"Атрибут {duplicate.Key} передан более одного раза");
+
+        var unknown = incoming.FirstOrDefault(a => !AllowedAttributes.Contains(a.EnumName!));
+        if (unknown is not null)
+            throw new BankApiException(400, $"Неизвестный или read-only атрибут {unknown.EnumName}");
+
+        foreach (var attribute in incoming)
+            ValidateValue(attribute.EnumName!, attribute.Value);
+
+        foreach (var attribute in incoming)
+        {
+            var existing = document.Attributes
+                .FirstOrDefault(a => a.EnumName == attribute.EnumName);
+
+            if (existing is null)
+            {
+                document.Attributes.Add(new DocumentAttributeEntity
+                {
+                    EnumName = attribute.EnumName!,
+                    Value = string.IsNullOrEmpty(attribute.Value) ? null : attribute.Value
+                });
+            }
+            else
+            {
+                existing.Value = string.IsNullOrEmpty(attribute.Value) ? null : attribute.Value;
+            }
+        }
+
+        if (request.IsFavorite is not null)
+            document.IsFavorite = request.IsFavorite.Value;
+
+        DocumentCompleteness.ApplyStatus(document);
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(ToDto(document));
+    }
+
+    private static void ValidateValue(string enumName, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return;
+
+        switch (enumName)
+        {
+            case "COMMON_COLUMNS_AMOUNT":
+                if (!decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount)
+                    || amount <= 0)
+                    throw new BankApiException(422, "Сумма должна быть положительным числом");
+
+                if (decimal.Round(amount, 2) != amount)
+                    throw new BankApiException(422, "Сумма должна содержать не более двух знаков после запятой");
+                break;
+
+            case "COMMON_COLUMNS_CUSTOMER_ACCOUNT":
+            case "COMMON_COLUMNS_CONTRAGENT_ACCOUNT":
+                if (!IbanValidator.HasValidShape(value))
+                    throw new BankApiException(422, $"{enumName}: некорректный формат IBAN");
+                break;
+
+            case "COMMON_COLUMNS_DOC_DATE":
+                if (!DateOnly.TryParseExact(value, "dd.MM.yyyy", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out _))
+                    throw new BankApiException(422, "COMMON_COLUMNS_DOC_DATE: ожидается DD.MM.YYYY");
+                break;
+        }
     }
 
     private static async Task<IResult> GetDocumentsAsync(
