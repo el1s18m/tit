@@ -32,6 +32,8 @@ app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapDevEndpoints();
 app.MapClientsEndpoints();
+app.MapDocumentsEndpoints();
+app.MapAccountsEndpoints();
 
 app.Run();
 
