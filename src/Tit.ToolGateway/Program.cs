@@ -9,6 +9,7 @@ using ModelContextProtocol.Server;
 using Tit.ToolContracts;
 using Tit.ToolGateway.Auth;
 using Tit.ToolGateway.Bank;
+using Tit.ToolGateway.Cabinet;
 using Tit.ToolGateway.Confirmations;
 using Tit.ToolGateway.Drafts;
 using Tit.ToolGateway.Endpoints;
@@ -48,7 +49,7 @@ public partial class Program
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<ClientTokenService>();
         builder.Services.AddSingleton<BankTokenService>();
-        builder.Services.AddSingleton<DraftStore>();
+        builder.Services.AddSingleton<CabinetService>();        builder.Services.AddSingleton<DraftStore>();
         builder.Services.AddSingleton<ConfirmationService>();
         builder.Services.AddSingleton<IBankApiClient>(_ => new HttpBankApiClient(new HttpClient
         {
@@ -83,6 +84,7 @@ public partial class Program
 
         app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
         app.MapAuthEndpoints();
+        app.MapCabinetEndpoints();
         app.MapConfirmEndpoint();
         app.MapMcp(HttpEndpoint).RequireAuthorization();
 

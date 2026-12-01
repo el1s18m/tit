@@ -33,6 +33,10 @@ public sealed class DemoBank : IBankApiClient
             "100000001", new ClientTypeDto(1, "ИП", "Индивидуальный предприниматель"),
             new LawAddressDto("Минск", "Беларусь", null, null), null, [Account]));
 
+    public Task<IReadOnlyList<ClientSummaryDto>> ListClientsAsync(string token, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ClientSummaryDto>>(
+            [new ClientSummaryDto(2000000020, "ИП Демо", "100000001", "ИП")]);
+
     public Task<IReadOnlyList<CounterpartyDto>> FindCounterpartiesAsync(
         long clientId, string? name, string? unp, string token, CancellationToken ct)
     {
@@ -77,8 +81,8 @@ public sealed class DemoBank : IBankApiClient
         throw new NotSupportedException();
 
     public Task<DocumentDto> PatchDocumentAsync(
-        long clientId, long documentId, IReadOnlyDictionary<string, string?> attributes,
-        string token, CancellationToken ct) => throw new NotSupportedException();
+        long clientId, long documentId, IReadOnlyDictionary<string, string?>? attributes,
+        bool? isFavorite, string token, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<DocumentDto> SignDocumentAsync(
         long clientId, long documentId, string idempotencyKey, string token, CancellationToken ct) =>

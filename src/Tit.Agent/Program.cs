@@ -5,6 +5,7 @@ using Tit.Agent.Api;
 using Tit.Agent.Llm;
 using Tit.Agent.Sessions;
 using Tit.Agent.Tools;
+using Tit.ToolContracts;
 
 namespace Tit.Agent;
 
@@ -22,13 +23,13 @@ public partial class Program
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
-                    ValidIssuer = "tit-bank-mock",
+                    ValidIssuer = ClientTokenDefaults.Issuer,
                     ValidateAudience = true,
-                    ValidAudience = "tit",
+                    ValidAudience = ClientTokenDefaults.Audience,
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
-                        configuration["Auth:Key"] ?? "tit-bank-mock-development-key-change-in-production")),
+                        configuration["ClientAuth:Key"] ?? ClientTokenDefaults.DefaultKey)),
                     ClockSkew = TimeSpan.FromSeconds(30)
                 };
             });

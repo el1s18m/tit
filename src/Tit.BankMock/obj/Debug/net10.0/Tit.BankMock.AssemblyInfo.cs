@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Tit.BankMock")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+c454ecf350f61889ffb1c593ae41759f298204dd")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+50a379243a3af104ae85077b1e63a34077b33963")]
 [assembly: System.Reflection.AssemblyProductAttribute("Tit.BankMock")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Tit.BankMock")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

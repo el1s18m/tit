@@ -19,15 +19,15 @@ namespace Tit.Agent.Tests;
 
 public static class TestTokens
 {
-    public const string Key = "tit-bank-mock-development-key-change-in-production";
+    public const string Key = ClientTokenDefaults.DefaultKey;
 
     public static string Create(long clientId = 2000000020, string subject = "2000000020")
     {
         var handler = new JsonWebTokenHandler();
         var descriptor = new SecurityTokenDescriptor
         {
-            Issuer = "tit-bank-mock",
-            Audience = "tit",
+            Issuer = ClientTokenDefaults.Issuer,
+            Audience = ClientTokenDefaults.Audience,
             Expires = DateTime.UtcNow.AddHours(1),
             Subject = new ClaimsIdentity(
             [

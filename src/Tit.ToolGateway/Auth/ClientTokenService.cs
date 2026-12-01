@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.IdentityModel.Tokens;
+using Tit.ToolContracts;
 
 namespace Tit.ToolGateway.Auth;
 
@@ -12,9 +13,9 @@ namespace Tit.ToolGateway.Auth;
 /// </summary>
 public sealed class ClientTokenService(IConfiguration configuration)
 {
-    public const string Issuer = "tit-gateway";
-    public const string Audience = "tit-clients";
-    public const string DefaultKey = "tit-gateway-client-development-key";
+    public const string Issuer = ClientTokenDefaults.Issuer;
+    public const string Audience = ClientTokenDefaults.Audience;
+    public const string DefaultKey = ClientTokenDefaults.DefaultKey;
     public static readonly TimeSpan Ttl = TimeSpan.FromHours(8);
 
     public string Create(
