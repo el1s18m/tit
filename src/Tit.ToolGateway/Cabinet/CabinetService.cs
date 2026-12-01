@@ -45,19 +45,25 @@ public sealed class CabinetService(IBankApiClient bank)
     {
         IReadOnlyList<DocumentDto> documents;
 
-        if (string.IsNullOrWhiteSpace(query.Search))
+        var localFilter = !string.IsNullOrWhiteSpace(query.Search)
+                          || !string.IsNullOrWhiteSpace(query.CounterpartyId);
+
+        if (!localFilter)
         {
             documents = await bank.SearchDocumentsAsync(clientId, query, token, ct);
         }
         else
         {
-            // The mock has no full-text search: fetch a page and filter here.
+            // The mock has no full-text or counterparty lookup inside the document list:
+            // fetch a page and filter here.
             var page = await bank.SearchDocumentsAsync(
                 clientId,
                 query with { Limit = DashboardLimit, Offset = 0 },
                 token, ct);
             documents = page
-                .Where(d => MatchesSearch(d, query.Search))
+                .Where(d => string.IsNullOrWhiteSpace(query.Search) || MatchesSearch(d, query.Search))
+                .Where(d => string.IsNullOrWhiteSpace(query.CounterpartyId)
+                            || MatchesCounterparty(d, query.CounterpartyId))
                 .Skip(query.Offset)
                 .Take(query.Limit)
                 .ToArray();
@@ -182,6 +188,12 @@ public sealed class CabinetService(IBankApiClient bank)
 
         return document.Id.ToString(CultureInfo.InvariantCulture).Contains(search, StringComparison.Ordinal);
     }
+
+    private static bool MatchesCounterparty(DocumentDto document, string counterpartyId) =>
+        document.Attributes.Any(a =>
+            (a.EnumName is "COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER"
+                or "COMMON_COLUMNS_CONTRAGENT_ACCOUNT")
+            && string.Equals(a.Value, counterpartyId, StringComparison.OrdinalIgnoreCase));
 
     private static string? Value(IReadOnlyDictionary<string, string?> attributes, string name) =>
         attributes.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value)

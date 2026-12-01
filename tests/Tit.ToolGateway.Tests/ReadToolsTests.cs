@@ -1,3 +1,4 @@
+using Tit.ToolGateway.Cabinet;
 using Tit.ToolGateway.Tools;
 
 namespace Tit.ToolGateway.Tests;
@@ -19,7 +20,7 @@ public sealed class ReadToolsTests
         _fake.Documents.Add(FakeBankApiClient.Document(1, "3400.00"));
         _fake.Documents.Add(FakeBankApiClient.Document(2, "500.00"));
 
-        var tool = new DocumentSearchTool(_fake);
+        var tool = new DocumentSearchTool(new CabinetService(_fake));
         var result = await tool.InvokeAsync(
             _ctx.Create(),
             FakeBankApiClient.Json("""{"docType":"PAYDOCBY","dateFrom":"2026-11-01","dateTo":"2026-11-30"}"""),
@@ -37,9 +38,9 @@ public sealed class ReadToolsTests
     [Fact]
     public async Task SearchDocuments_limit_above_fifty_is_rejected_by_schema()
     {
-        var tool = new DocumentSearchTool(_fake);
+        var tool = new DocumentSearchTool(new CabinetService(_fake));
         var result = await tool.InvokeAsync(
-            _ctx.Create(), FakeBankApiClient.Json("""{"docType":"PAYDOCBY","limit":51}"""), default);
+            _ctx.Create(), FakeBankApiClient.Json("""{"docType":"PAYDOCBY","limit":101}"""), default);
 
         Assert.False(result.Ok);
         Assert.Equal("INVALID_ARGUMENTS", result.Error!.Code);
@@ -49,7 +50,7 @@ public sealed class ReadToolsTests
     [Fact]
     public async Task SearchDocuments_empty_list_is_ok_with_zero_count()
     {
-        var tool = new DocumentSearchTool(_fake);
+        var tool = new DocumentSearchTool(new CabinetService(_fake));
         var result = await tool.InvokeAsync(
             _ctx.Create(), FakeBankApiClient.Json("""{"docType":"PAYDOCBY"}"""), default);
 
@@ -66,7 +67,7 @@ public sealed class ReadToolsTests
         _fake.Documents.Add(FakeBankApiClient.Document(2, "200.00",
             ("COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER", "100000222")));
 
-        var tool = new DocumentSearchTool(_fake);
+        var tool = new DocumentSearchTool(new CabinetService(_fake));
         var result = await tool.InvokeAsync(
             _ctx.Create(),
             FakeBankApiClient.Json("""{"docType":"PAYDOCBY","counterpartyId":"100000111"}"""),

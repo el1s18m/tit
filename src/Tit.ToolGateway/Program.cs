@@ -66,6 +66,8 @@ public partial class Program
         builder.Services.AddSingleton<ITool, DraftCreateTool>();
         builder.Services.AddSingleton<ITool, DraftUpdateTool>();
         builder.Services.AddSingleton<ITool, DraftCancelTool>();
+        builder.Services.AddSingleton<ITool, DocumentsSaveTool>();
+        builder.Services.AddSingleton<ITool, DocumentsSetFavoriteTool>();
         builder.Services.AddSingleton<ITool, ConfirmRequestPaymentTool>();
         builder.Services.AddSingleton<ITool, ConfirmGetStatusTool>();
         builder.Services.AddSingleton<IToolRegistry>(sp => new ToolRegistry(sp.GetServices<ITool>()));
