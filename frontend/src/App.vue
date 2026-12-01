@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { Activity, BookOpen, Clock, Info, LockKeyhole, Mail, Menu, MessageCircle, SquarePlus, UserRound, ArrowDownLeft, ArrowUpRight, Bell, Building2, Check, ChevronDown, ChevronRight, CircleHelp, Copy, CreditCard, Download, FileText, House, LayoutGrid, ListFilter, Plus, Search, Send, Sparkles, Star, Wallet, X } from 'lucide-vue-next'
 import { getAgentReply, money } from './mock'
-import { asDocument, bankClient, fields, fixtureDashboard, idempotencyKey, organizations, type Account, type Counterparty, type DocumentItem } from './bank'
+import { demoBank, fields, organizations, type Account, type Counterparty, type DocumentItem } from './bank'
 import { useChatBubble } from './useChatBubble'
 
 const navigation = [
@@ -31,52 +31,31 @@ const infoGroups = [
 const infoTitle = computed(() => infoGroups.flatMap(group => group.items).find(item => item.action === modal.value)?.label ?? 'Поддержка')
 const infoLinks: Record<string, string> = { rates: 'https://www.sber-bank.by/currency-rates', branches: 'https://www.sber-bank.by/offices', news: 'https://www.sber-bank.by/news' }
 
-const initial = fixtureDashboard(organizations[0]!.id)
+const initial = demoBank(organizations[0]!.id)
 const clientId = ref(initial.client.id)
 const client = ref<{ name: string; unp: string; lawAddress: { address: string }; branch: { bic: string | null; nameBic: string } }>(initial.client)
 const documents = ref<DocumentItem[]>(initial.documents)
 const accounts = ref<Account[]>(initial.accounts)
 const counterparties = ref<Counterparty[]>(initial.counterparties)
-const online = ref(false)
-const loading = ref(false)
 const saving = ref(false)
 const formError = ref('')
-const connectionError = ref('')
 const menuOpen = ref(false)
-let api = bankClient(clientId.value)
+let bank = initial
 const page = ref('home')
 const filter = ref('Все')
 const accountIndex = ref(0)
 const account = computed(() => accounts.value[accountIndex.value] ?? { title: 'Счёт отсутствует', number: '', currency: 'BYN', balance: 0 })
 const pending = computed(() => documents.value.filter(d => d.statusId === 17010).length)
-async function loadBank(id = clientId.value) {
-  const active = bankClient(id)
-  api = active
+function loadBank(id: number) {
+  bank = demoBank(id)
   clientId.value = id
-  online.value = false
-  loading.value = true
-  connectionError.value = ''
-  const fixture = fixtureDashboard(id)
-  client.value = fixture.client
-  accounts.value = fixture.accounts
-  counterparties.value = fixture.counterparties
-  documents.value = fixture.documents
+  client.value = bank.client
+  accounts.value = bank.accounts
+  counterparties.value = bank.counterparties
+  documents.value = bank.documents
   accountIndex.value = 0
-  try {
-    const result = await active.dashboard()
-    if (api !== active) return
-    client.value = result.client
-    accounts.value = result.accounts
-    counterparties.value = result.counterparties
-    documents.value = result.documents
-    online.value = true
-  } catch {
-    if (api === active) connectionError.value = 'API недоступен. Показаны данные из main.'
-  } finally {
-    if (api === active) loading.value = false
-  }
+  messages.value = []
 }
-onMounted(() => { void loadBank() })
 const org = computed(() => client.value.name.replace(/^Индивидуальный предприниматель /, 'ИП '))
 const search = ref('')
 const modal = ref('')
@@ -100,8 +79,6 @@ const form = ref(emptyForm())
 const payeeIndex = ref('')
 const paymentAccount = ref('')
 let editingId: number | undefined
-let paymentKey: string
-const signKeys = new Map<number, string>()
 const { button: bubbleButton, style: bubbleStyle, moving: bubbleMoving, start: bubbleStart, move: bubbleMove, finish: bubbleFinish, click: bubbleClick } = useChatBubble(openChat)
 const query = ref('')
 const busy = ref(false)
@@ -152,7 +129,6 @@ function createPayment(item?: DocumentItem) {
   payeeIndex.value = ''
   paymentAccount.value = (account.value.currency === 'BYN' ? account.value : accounts.value.find(item => item.currency === 'BYN'))?.number ?? ''
   editingId = item?.id
-  paymentKey = idempotencyKey()
   if (item) {
     const attrs = Object.fromEntries(item.attributes.map(attr => [attr.enumName, attr.value]))
     form.value = {
@@ -168,14 +144,13 @@ function selectPayee() {
   if (payeeIndex.value === '' || !payee) return
   Object.assign(form.value, { name: payee.name, unp: payee.unp, iban: payee.account, bic: payee.bic })
 }
-function upsert(raw: Parameters<typeof asDocument>[0]) {
-  const document = asDocument(raw, accounts.value)
+function upsert(document: DocumentItem) {
   documents.value = [document, ...documents.value.filter(item => item.id !== document.id)].sort((a, b) => b.id - a.id)
   return document
 }
 
-async function savePayment(ready: boolean) {
-  if (!online.value || saving.value) return
+function savePayment(ready: boolean) {
+  if (saving.value) return
   if (!paymentAccount.value) {
     formError.value = 'Для платежа нужен расчётный счёт в BYN.'
     return
@@ -193,13 +168,12 @@ async function savePayment(ready: boolean) {
   const attributes = Object.entries({
     [fields.name]: name.trim(), [fields.purpose]: purpose.trim(), [fields.amount]: normalizedAmount,
     [fields.unp]: unp.trim(), [fields.credit]: iban.replace(/\s/g, '').toUpperCase(), [fields.bic]: bic.trim().toUpperCase(),
-    [fields.number]: ready ? number.trim() : '', [fields.debit]: paymentAccount.value,
+    [fields.number]: number.trim(), [fields.debit]: paymentAccount.value,
   }).map(([enumName, value]) => ({ enumName, value: value || null }))
   saving.value = true
   formError.value = ''
   try {
-    if (editingId === undefined) editingId = (await api.create(paymentKey)).id
-    const item = upsert(await api.patch(editingId, attributes))
+    const item = upsert(bank.save(editingId, attributes, ready))
     closeModal()
     navigate('documents', item.status)
     notify(item.statusId === 17010 ? 'Платёж готов к подписанию' : 'Черновик сохранён')
@@ -207,27 +181,23 @@ async function savePayment(ready: boolean) {
     formError.value = error instanceof Error ? error.message : 'Не удалось сохранить платёж'
   } finally { saving.value = false }
 }
-async function signDocument(item: DocumentItem) {
-  if (!online.value || saving.value) return
+function signDocument(item: DocumentItem) {
+  if (saving.value) return
   saving.value = true
   formError.value = ''
-  const key = signKeys.get(item.id) ?? idempotencyKey()
-  signKeys.set(item.id, key)
   try {
-    upsert(await api.sign(item.id, key))
-    signKeys.delete(item.id)
+    upsert(bank.sign(item.id))
     closeModal()
-    notify('Демо-подпись принята банком')
+    notify('Демо-платёж подписан локально')
   } catch (error) {
     formError.value = error instanceof Error ? error.message : 'Не удалось подписать документ'
   } finally { saving.value = false }
 }
-async function toggleFavorite(item: DocumentItem) {
-  if (!online.value || saving.value || !isEditable(item)) return
+function toggleFavorite(item: DocumentItem) {
+  if (saving.value || !isEditable(item)) return
   saving.value = true
   try {
-    const purpose = item.attributes.find(attr => attr.enumName === fields.purpose)
-    upsert(await api.patch(item.id, [purpose ?? { enumName: fields.purpose, value: null }], !item.favorite))
+    upsert(bank.favorite(item.id, !item.favorite))
   } catch (error) {
     notify(error instanceof Error ? error.message : 'Не удалось обновить избранное')
   } finally { saving.value = false }
@@ -315,7 +285,6 @@ function openService(title: string) {
         </nav>
       </div>
       <main>
-        <div v-if="loading || connectionError" class="connection" role="status"><span>{{ loading ? 'Подключение к банковскому моку…' : connectionError }}</span><button v-if="connectionError" class="secondary" @click="loadBank()">Повторить</button></div>
         <div class="page-heading">
           <div><h1>{{ page === 'home' ? 'Обзор бизнеса' : page === 'documents' ? 'Статусы документов' : page === 'products' ? 'Продукты и сервисы' : page === 'info' ? 'Инфо' : 'Платежи' }}</h1><p>{{ page === 'home' ? 'Счета, операции и задачи вашего бизнеса' : page === 'documents' ? 'Проверяйте и подписывайте платёжные документы' : page === 'products' ? 'Банковские продукты и инструменты для бизнеса' : page === 'info' ? 'Управление кабинетом и связь с банком' : 'Создавайте платежи и отслеживайте операции' }}</p></div>
           <button v-if="['home', 'payments', 'documents'].includes(page)" class="primary new-payment" @click="createPayment()"><Plus :size="19" /> Новый платёж</button>
@@ -350,7 +319,7 @@ function openService(title: string) {
             <div class="table-head"><span>Контрагент</span><span>Дата</span><span>Статус</span><span>Сумма</span><span></span></div>
             <div v-for="item in rows" :key="item.id" class="operation">
               <button class="row-main" @click="openDocument(item)"><span class="party"><span class="transaction-icon" :class="{ incoming: item.amount > 0 }"><component :is="item.amount > 0 ? ArrowDownLeft : ArrowUpRight" :size="18" /></span><span><b>{{ item.name }}</b><small>{{ item.purpose }}</small></span></span><span class="date">{{ item.date }}</span><span class="status" :class="{ success: item.status === 'Исполнен', waiting: item.status === 'На подпись' }">{{ item.status }}</span><b class="amount" :class="{ credit: item.amount > 0 }">{{ item.amount > 0 ? '+' : item.amount < 0 ? '−' : '' }}{{ money(Math.abs(item.amount)) }} <small>{{ item.currency }}</small></b></button>
-              <button v-if="page === 'documents' && isEditable(item)" class="star" :disabled="!online || saving" :class="{ starred: item.favorite }" :aria-label="item.favorite ? 'Убрать из избранного' : 'Добавить в избранное'" :aria-pressed="!!item.favorite" @click="toggleFavorite(item)"><Star :size="17" /></button><ChevronRight v-else class="row-chevron" :size="16" aria-hidden="true" />
+              <button v-if="page === 'documents' && isEditable(item)" class="star" :disabled="saving" :class="{ starred: item.favorite }" :aria-label="item.favorite ? 'Убрать из избранного' : 'Добавить в избранное'" :aria-pressed="!!item.favorite" @click="toggleFavorite(item)"><Star :size="17" /></button><ChevronRight v-else class="row-chevron" :size="16" aria-hidden="true" />
             </div>
           </div>
           <p v-else class="empty">Операции по выбранному фильтру отсутствуют.</p>
@@ -385,7 +354,7 @@ function openService(title: string) {
         <button class="icon-button close" aria-label="Закрыть окно" :disabled="saving" @click="dismissModal"><X :size="21" /></button>
         <template v-if="modal === 'payment'">
           <h2 id="modal-heading">{{ editingId ? 'Редактировать платёж' : 'Новый платёж' }}</h2>
-          <p>Платёжное поручение в BYN</p>
+          <p>Демо-платёж в BYN · сохраняется в этом браузере</p>
           <form class="payment-form" @submit.prevent="savePayment(true)">
             <fieldset :disabled="saving">
               <label>Счёт списания<select v-model="paymentAccount"><option v-for="item in accounts.filter(item => item.currency === 'BYN')" :key="item.number" :value="item.number">{{ item.number }}</option></select></label>
@@ -395,12 +364,9 @@ function openService(title: string) {
               <label>IBAN получателя<input v-model="form.iban" maxlength="34"></label>
               <div class="form-pair"><label>Номер документа<input v-model="form.number" maxlength="30"></label><label>Сумма в BYN<input v-model="form.amount" inputmode="decimal" maxlength="12" placeholder="0,00"></label></div>
               <label>Назначение платежа<textarea v-model="form.purpose" maxlength="240" rows="2"></textarea></label>
-              <div class="dialog-actions"><button type="button" class="secondary" :disabled="!online" @click="savePayment(false)">В черновики</button><button class="primary" :disabled="!online">На подпись</button></div>
+              <div class="dialog-actions"><button type="button" class="secondary" @click="savePayment(false)">В черновики</button><button class="primary">На подпись</button></div>
             </fieldset>
-            <div v-if="!online">
-              <p role="status">{{ loading ? 'Подключаемся к банковскому моку. Поля можно заполнить сейчас.' : 'Поля можно заполнить. Для сохранения запустите банковский мок и повторите подключение.' }}</p>
-              <button v-if="!loading" type="button" class="secondary" @click="loadBank()">Повторить подключение</button>
-            </div>
+
             <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
           </form>
         </template>
@@ -408,18 +374,18 @@ function openService(title: string) {
           <h2 id="modal-heading">{{ selected.name }}</h2><p>{{ selected.purpose }}</p><dl><dt>Сумма</dt><dd>{{ money(Math.abs(selected.amount)) }} {{ selected.currency }}</dd><dt>Дата</dt><dd>{{ selected.date }}</dd><dt>Статус</dt><dd>{{ selected.status }}</dd></dl>
           <div v-if="isEditable(selected)" class="dialog-actions">
             <button class="secondary" :disabled="saving" @click="createPayment(selected)">Редактировать</button>
-            <button v-if="selected.statusId === 17010" class="primary" :disabled="saving || !online" @click="signDocument(selected)">Подписать и отправить</button>
+            <button v-if="selected.statusId === 17010" class="primary" :disabled="saving" @click="signDocument(selected)">Подписать демо-платёж</button>
           </div>
           <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
         </template>
         <template v-else-if="modal === 'details'"><h2 id="modal-heading">Реквизиты счёта</h2><dl><dt>Организация</dt><dd>{{ org }}</dd><dt>Счёт</dt><dd>{{ account.number }}</dd><dt>Валюта</dt><dd>{{ account.currency }}</dd></dl><button class="primary" @click="copyAccount"><Copy :size="16" /> Скопировать номер</button></template>
         <template v-else-if="modal === 'organization'"><h2 id="modal-heading">Выберите организацию</h2><div class="org-options"><button v-for="entry in organizations" :key="entry.id" class="secondary" @click="closeModal(); loadBank(entry.id)">{{ entry.name }} <Check v-if="clientId === entry.id" :size="17" /></button></div></template>
         <template v-else-if="modal === 'card'"><h2 id="modal-heading">Бизнес-карта</h2><div class="bank-card"><CreditCard :size="27" /><strong>•••• 9851</strong><span>Демо-карта · BYN</span></div><p>{{ blocked ? 'Карта заблокирована' : 'Карта активна' }}</p><button class="primary" @click="blocked = !blocked; notify(blocked ? 'Демо-карта заблокирована' : 'Демо-карта разблокирована')">{{ blocked ? 'Разблокировать' : 'Заблокировать' }}</button></template>
-        <template v-else-if="modal === 'service'"><h2 id="modal-heading">{{ service }}</h2><p>{{ services.find(item => item.title === service)?.text }}</p><form v-if="service === 'Проверка контрагента'" class="payment-form" @submit.prevent="findCompany"><label>Наименование или УНП<input v-model="companyQuery" required placeholder="Например, ООО Альфа"></label><button class="primary">Найти в справочнике</button><div v-if="companySearched" role="status"><p v-if="!companyResult.length">Совпадений в справочнике нет.</p><p v-for="company in companyResult" :key="company.account">{{ company.name }} · УНП {{ company.unp }}<br>{{ company.bank }} · {{ company.bic }}</p></div></form><p v-else>Подключение этой услуги недоступно в банковском моке.</p></template>
+        <template v-else-if="modal === 'service'"><h2 id="modal-heading">{{ service }}</h2><p>{{ services.find(item => item.title === service)?.text }}</p><form v-if="service === 'Проверка контрагента'" class="payment-form" @submit.prevent="findCompany"><label>Наименование или УНП<input v-model="companyQuery" required placeholder="Например, ООО Альфа"></label><button class="primary">Найти в справочнике</button><div v-if="companySearched" role="status"><p v-if="!companyResult.length">Совпадений в справочнике нет.</p><p v-for="company in companyResult" :key="company.account">{{ company.name }} · УНП {{ company.unp }}<br>{{ company.bank }} · {{ company.bic }}</p></div></form><p v-else>Подключение этой услуги недоступно в демо-кабинете.</p></template>
         <template v-else-if="modal === 'notifications'"><h2 id="modal-heading">Уведомления</h2><p>{{ pending ? 'Есть документы, которые ждут подписи.' : 'Новых уведомлений нет.' }}</p><button v-if="pending" class="primary" @click="closeModal(); navigate('documents', 'На подпись')">Открыть документы</button></template>
         <template v-else-if="modal === 'profile'"><h2 id="modal-heading">Профиль организации</h2><dl><dt>Организация</dt><dd>{{ client.name }}</dd><dt>УНП</dt><dd>{{ client.unp }}</dd><dt>Адрес</dt><dd>{{ client.lawAddress.address }}</dd><dt>Банк</dt><dd>{{ client.branch.nameBic }}</dd></dl></template>
         <template v-else-if="modal === 'guide'"><h2 id="modal-heading">Работа с кабинетом</h2><p>На главной выберите счёт и скачайте выписку. В разделе «Документы» можно открыть платёж и подписать его, когда заполнены реквизиты.</p><button class="primary" @click="closeModal(); openChat()">Спросить помощника</button></template>
-        <template v-else-if="modal === 'about'"><h2 id="modal-heading">О приложении</h2><p>Пульс Бизнеса — демонстрационный кабинет, подключённый к банковскому моку TIT. Помощник отвечает на основе данных выбранной организации.</p></template>
+        <template v-else-if="modal === 'about'"><h2 id="modal-heading">О приложении</h2><p>Пульс Бизнеса — демонстрационный кабинет, на локальных тестовых данных. Помощник отвечает на основе данных выбранной организации.</p></template>
         <template v-else-if="modal === 'contacts'"><h2 id="modal-heading">Контакты</h2><p>{{ client.branch.nameBic }} · {{ client.branch.bic }}</p><a class="secondary" href="https://www.sber-bank.by/" target="_blank" rel="noopener noreferrer">Сайт банка</a></template>
         <template v-else-if="modal === 'help'"><h2 id="modal-heading">Поддержка</h2><p>ИИ-помощник подскажет, где посмотреть остаток, выписку или документы.</p><button class="primary" @click="closeModal(); openChat()">Открыть чат</button></template>
         <template v-else><h2 id="modal-heading">{{ infoTitle }}</h2><p>Этот раздел пока недоступен в демо-кабинете.</p><a v-if="infoLinks[modal]" class="secondary" :href="infoLinks[modal]" target="_blank" rel="noopener noreferrer">Открыть на сайте банка</a></template>

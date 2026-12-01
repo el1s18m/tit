@@ -1,7 +1,7 @@
-import clients from '../../src/Tit.BankMock/Fixtures/clients.json'
-import balances from '../../src/Tit.BankMock/Fixtures/balances.json'
-import counterparties from '../../src/Tit.BankMock/Fixtures/counterparties.json'
-import documents from '../../src/Tit.BankMock/Fixtures/documents.json'
+import clients from './fixtures/clients.json'
+import balances from './fixtures/balances.json'
+import counterparties from './fixtures/counterparties.json'
+import documents from './fixtures/documents.json'
 
 export const organizations = clients
 export const statuses: Record<number, string> = {
@@ -22,7 +22,6 @@ export const fields = {
 
 export interface Account { title: string; number: string; currency: string; balance: number }
 export interface Counterparty { name: string; unp: string; account: string; bank: string; bic: string }
-interface Profile { Id: number; name: string; unp: string; accounts: string[]; lawAddress: { address: string }; branch: { bic: string | null; nameBic: string } }
 export interface Attribute { enumName: string; value: string | null }
 export interface BankDocument { id: number; attributes: Attribute[]; status: { id: number }; isFavorite: boolean }
 export interface DocumentItem {
@@ -61,65 +60,50 @@ export function fixtureDashboard(id: number) {
   }
 }
 
-export function bankClient(id: number) {
-  const base = `/api/v1/clients/${id}`
-  const postId = 1100000025
-  let token: { value: string; expires: number } | undefined
+// Each organization has its own set of demo documents in this browser.
+export function demoBank(clientId: number) {
+  const data = fixtureDashboard(clientId)
+  const prefix = `tit.demo.v1.${clientId}.`
+  const records = new Map(data.documents.map(item => [item.id, item]))
+  for (let index = 0; index < localStorage.length; index++) {
+    const key = localStorage.key(index)
+    if (!key?.startsWith(prefix)) continue
+    const raw = JSON.parse(localStorage.getItem(key)!) as BankDocument
+    records.set(raw.id, asDocument(raw, data.accounts))
+  }
 
-  async function json<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(path, { ...init, signal: AbortSignal.timeout(7000) })
-    if (!response.ok) {
-      const error = await response.json().catch(() => null)
-      throw new Error(error?.message ?? `Банк вернул HTTP ${response.status}`)
-    }
-    return response.json()
+  function store(raw: BankDocument) {
+    localStorage.setItem(prefix + raw.id, JSON.stringify(raw))
+    const item = asDocument(raw, data.accounts)
+    records.set(raw.id, item)
+    return item
   }
-  async function request<T>(path: string, method = 'GET', body?: unknown, key?: string) {
-    if (!token || token.expires <= Date.now()) {
-      const result = await json<{ accessToken: string; expiresIn: number }>(`/_dev/token?clientId=${id}&postId=${postId}`, { method: 'POST' })
-      token = { value: result.accessToken, expires: Date.now() + (result.expiresIn - 15) * 1000 }
-    }
-    return json<T>(path, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token.value}`,
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...(key ? { 'X-Idempotency-Key': key } : {}),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-  }
-  async function listDocuments() {
-    const all: BankDocument[] = []
-    for (let offset = 0; ; offset += 100) {
-      const page = await request<BankDocument[]>(`${base}/documents?limit=100&offset=${offset}`)
-      all.push(...page)
-      if (page.length < 100) return all.reverse()
-    }
+  function editable(id: number) {
+    const existing = localStorage.getItem(prefix + id)
+    const item = existing ? asDocument(JSON.parse(existing), data.accounts) : records.get(id)
+    if (!item || ![17000, 17010].includes(item.statusId)) throw new Error('Документ уже недоступен для редактирования')
+    return item
   }
   return {
-    async dashboard() {
-      const profile = await request<Profile>(base)
-      const [docs, payees, accountList] = await Promise.all([
-        listDocuments(), request<Counterparty[]>(`${base}/counterparties`),
-        Promise.all(profile.accounts.map(async (number, index) => {
-          const data = await request<{ currency: { alphaCode: string }; balance: string }>(`/api/v1/accounts/${encodeURIComponent(number)}/balance`)
-          return { title: index ? 'Расчётный счёт' : 'Основной счёт', number, currency: data.currency.alphaCode, balance: Number(data.balance) }
-        })),
-      ])
-      return { client: profile, accounts: accountList, counterparties: payees, documents: docs.map(doc => asDocument(doc, accountList)) }
+    ...data,
+    documents: [...records.values()].sort((a, b) => b.id - a.id),
+    save(id: number | undefined, attributes: Attribute[], ready: boolean) {
+      const previous = id === undefined ? undefined : editable(id)
+      const date = previous?.date ?? new Intl.DateTimeFormat('ru-RU').format(new Date())
+      // A random 48-bit ID keeps drafts created in different tabs independent.
+      const random = crypto.getRandomValues(new Uint32Array(2))
+      const documentId = id ?? random[0] * 65536 + (random[1] & 65535)
+      return store({ id: documentId, attributes: [...attributes, { enumName: fields.date, value: date }],
+        status: { id: ready ? 17010 : 17000 }, isFavorite: previous?.favorite ?? false })
     },
-    create: (key: string) => request<{ id: number }>(`${base}/documents`, 'POST', {
-      docType: 'PAYDOCBY', serviceType: 'INTERNET_CLIENT', customerCreatorId: id,
-    }, key),
-    patch: (documentId: number, attributes: Attribute[], isFavorite?: boolean) =>
-      request<BankDocument>(`${base}/documents/${documentId}`, 'PATCH', { attributes, isFavorite }),
-    sign: (documentId: number, key: string) => request<BankDocument>(`${base}/documents/${documentId}/sign`, 'POST', {
-      signerId: id, postClientSignerId: postId, signType: 'MOBILE_ECP', signature: 'ZGVtby1zaWduYXR1cmU=',
-    }, key),
+    sign(id: number) {
+      const item = editable(id)
+      if (item.statusId !== 17010) throw new Error('Сначала подготовьте документ к подписанию')
+      return store({ id, attributes: item.attributes, status: { id: 17020 }, isFavorite: item.favorite })
+    },
+    favorite(id: number, value: boolean) {
+      const item = editable(id)
+      return store({ id, attributes: item.attributes, status: { id: item.statusId }, isFavorite: value })
+    },
   }
-}
-
-export function idempotencyKey() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
 }
