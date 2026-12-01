@@ -1,0 +1,87 @@
+using System.Text.Json;
+using Tit.ToolContracts;
+using Tit.ToolGateway.Confirmations;
+using Tit.ToolGateway.Drafts;
+
+namespace Tit.ToolGateway.Tools;
+
+/// <summary>Requests a human confirmation token. It never signs and never accepts amount changes.</summary>
+public sealed class ConfirmRequestPaymentTool(ConfirmationService service, DraftStore store) : ToolBase
+{
+    public override ToolDescriptor Descriptor { get; } = new(
+        "confirmations.request_payment",
+        "Выдаёт токен подтверждения для черновика. Подпись делает только человек через UI; повторное использование токена запрещено.",
+        Schemas.Parse("""
+        {
+          "type": "object",
+          "properties": {
+            "draftId": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["draftId"],
+          "additionalProperties": false
+        }
+        """),
+        new ToolAnnotations(ReadOnly: false, Destructive: false, Idempotent: false, OpenWorld: false),
+        new ToolPolicy(SideEffect.Proposal, ["confirmations:write"], 1));
+
+    protected override async Task<ToolResult> ExecuteAsync(ToolContext ctx, JsonElement args, CancellationToken ct)
+    {
+        var meta = ToolMeta.Create(Guid.NewGuid().ToString("N"));
+        var draftId = args.GetProperty("draftId").GetInt64();
+        var snapshot = store.GetOwned(draftId, ctx.ClientId, ctx.SessionId);
+
+        if (snapshot is null)
+            return Fail("DRAFT_NOT_FOUND", "Черновик не найден в этой сессии.", false, meta);
+
+        if (snapshot.State is not ("DRAFT" or "READY"))
+            return Fail("INVALID_STATE", $"Черновик в состоянии {snapshot.State}, подтверждение недоступно.", false, meta);
+
+        var awaiting = snapshot with { State = "AWAIT_CONFIRM" };
+        store.Update(awaiting);
+
+        var token = await service.IssueAsync(awaiting, ctx);
+
+        return Ok(new
+        {
+            tokenId = token.Id,
+            draftId = token.DraftId,
+            state = awaiting.State,
+            expiresAt = token.ExpiresAt,
+            draftHash = token.DraftHash,
+            attributes = awaiting.Attributes
+        }, meta);
+    }
+}
+
+/// <summary>Read-only status of a confirmation token, used after an UNKNOWN sign outcome.</summary>
+public sealed class ConfirmGetStatusTool(ConfirmationService service) : ToolBase
+{
+    public override ToolDescriptor Descriptor { get; } = new(
+        "confirmations.get_status",
+        "Возвращает состояние подтверждения по токену. Используется, когда исход подписи не определён.",
+        Schemas.Parse("""
+        {
+          "type": "object",
+          "properties": {
+            "tokenId": { "type": "string", "minLength": 1, "maxLength": 64 }
+          },
+          "required": ["tokenId"],
+          "additionalProperties": false
+        }
+        """),
+        new ToolAnnotations(ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false),
+        new ToolPolicy(SideEffect.Read, ["confirmations:read"], 1));
+
+    protected override Task<ToolResult> ExecuteAsync(ToolContext ctx, JsonElement args, CancellationToken ct)
+    {
+        var meta = ToolMeta.Create(Guid.NewGuid().ToString("N"));
+        var tokenId = args.GetProperty("tokenId").GetString()!;
+        var token = service.GetToken(tokenId);
+
+        if (token is null)
+            return Task.FromResult(Fail("NOT_FOUND", "Подтверждение не найдено.", false, meta));
+
+        var status = token.Used ? "DONE" : "PENDING";
+        return Task.FromResult(Ok(new { tokenId, status, expiresAt = token.ExpiresAt }, meta));
+    }
+}
