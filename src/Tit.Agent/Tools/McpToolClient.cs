@@ -1,37 +1,35 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Http;
 using ModelContextProtocol.Client;
 using Tit.ToolContracts;
 
 namespace Tit.Agent.Tools;
 
 /// <summary>
-/// Talks to the gateway's MCP endpoint using the human's JWT. The agent holds no bank
-/// credentials and no route into the bank: every call crosses the gateway policy.
+/// Talks to the gateway's MCP endpoint using the human's JWT. Session and step come
+/// from the agent's own session, never from the incoming browser request.
 /// </summary>
 public sealed class McpToolClient(
     IHttpClientFactory httpClientFactory,
-    IHttpContextAccessor httpContextAccessor,
     ToolCatalogCache cache) : IMcpToolClient
 {
-    public async Task<IReadOnlyList<ToolDescriptor>> ListToolsAsync(string token, CancellationToken ct)
+    public async Task<IReadOnlyList<ToolDescriptor>> ListToolsAsync(
+        string token, string sessionId, string step, CancellationToken ct)
     {
-        var http = httpContextAccessor.HttpContext;
-        var step = Header(http, "X-Step") ?? "IDLE";
-
         return await cache.GetOrAddAsync(step, async () =>
         {
-            await using var client = await ConnectAsync(token, ct);
+            await using var client = await ConnectAsync(token, sessionId, step, ct);
             var tools = await client.ListToolsAsync(cancellationToken: ct);
             return tools.Select(t => ToDescriptor(t.ProtocolTool)).ToArray();
         }, ct);
     }
 
-    public async Task<ToolResult> CallAsync(string name, JsonElement args, string token, CancellationToken ct)
+    public async Task<ToolResult> CallAsync(
+        string name, JsonElement args, string token, string sessionId, string step,
+        CancellationToken ct)
     {
-        await using var client = await ConnectAsync(token, ct);
+        await using var client = await ConnectAsync(token, sessionId, step, ct);
 
         var result = await client.CallToolAsync(
             name,
@@ -50,16 +48,14 @@ public sealed class McpToolClient(
             "INVALID_RESULT", "Gateway вернул ответ неизвестного формата.", true, ToolMeta.Create("agent"));
     }
 
-    private async Task<McpClient> ConnectAsync(string token, CancellationToken ct)
+    private async Task<McpClient> ConnectAsync(
+        string token, string sessionId, string step, CancellationToken ct)
     {
-        var httpContext = httpContextAccessor.HttpContext;
         var http = httpClientFactory.CreateClient("gateway");
         var baseAddress = http.BaseAddress ?? new Uri("http://localhost:5090");
         http.BaseAddress = baseAddress;
 
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        AddHeader(http, "X-Session-Id", Header(httpContext, "X-Session-Id") ?? "default");
-        AddHeader(http, "X-Step", Header(httpContext, "X-Step") ?? "IDLE");
 
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions
@@ -68,23 +64,14 @@ public sealed class McpToolClient(
                 TransportMode = HttpTransportMode.StreamableHttp,
                 AdditionalHeaders = new Dictionary<string, string>
                 {
-                    ["X-Session-Id"] = Header(httpContext, "X-Session-Id") ?? "default",
-                    ["X-Step"] = Header(httpContext, "X-Step") ?? "IDLE"
+                    ["X-Session-Id"] = string.IsNullOrWhiteSpace(sessionId) ? "default" : sessionId,
+                    ["X-Step"] = string.IsNullOrWhiteSpace(step) ? "IDLE" : step
                 }
             },
             http);
 
         return await McpClient.CreateAsync(transport, cancellationToken: ct);
     }
-
-    private static string? Header(HttpContext? context, string name)
-    {
-        var value = context?.Request.Headers[name].ToString();
-        return string.IsNullOrWhiteSpace(value) ? null : value;
-    }
-
-    private static void AddHeader(HttpClient http, string name, string value) =>
-        http.DefaultRequestHeaders.TryAddWithoutValidation(name, value);
 
     internal static ToolDescriptor ToDescriptor(ModelContextProtocol.Protocol.Tool tool) =>
         new(

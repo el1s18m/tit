@@ -29,13 +29,21 @@ internal sealed class FakeToolClient(IReadOnlyList<ToolDescriptor>? tools = null
     private readonly IReadOnlyList<ToolDescriptor> _tools = tools ?? TestCatalog.Tools;
 
     public List<string> Calls { get; } = [];
+    public List<(string SessionId, string Step)> Contexts { get; } = [];
 
-    public Task<IReadOnlyList<ToolDescriptor>> ListToolsAsync(string token, CancellationToken ct) =>
-        Task.FromResult(_tools);
+    public Task<IReadOnlyList<ToolDescriptor>> ListToolsAsync(
+        string token, string sessionId, string step, CancellationToken ct)
+    {
+        Contexts.Add((sessionId, step));
+        return Task.FromResult(_tools);
+    }
 
-    public Task<ToolResult> CallAsync(string name, JsonElement args, string token, CancellationToken ct)
+    public Task<ToolResult> CallAsync(
+        string name, JsonElement args, string token, string sessionId, string step,
+        CancellationToken ct)
     {
         Calls.Add(name);
+        Contexts.Add((sessionId, step));
         return Task.FromResult(ToolResult.OkResult(
             new JsonObject { ["count"] = 1 },
             ToolMeta.Create("test")));
@@ -131,4 +139,61 @@ public sealed class ToolLoopTests
         Assert.Contains("TOOL_CALL_ALLOWED:documents.search", result.Trace);
         Assert.Contains(result.Blocks, b => b.Type == "text");
     }
+
+    [Fact]
+    public async Task Loop_forwards_the_session_id_and_current_step()
+    {
+        var client = new FakeToolClient();
+        var session = S;
+        session.Step = "DRAFT";
+
+        await Loop(new CallsToolModel("documents.search"), client).RunAsync(session, "x", default);
+
+        Assert.NotEmpty(client.Contexts);
+        Assert.All(client.Contexts, c => Assert.Equal("s1", c.SessionId));
+        Assert.Contains(client.Contexts, c => c.Step == "DRAFT");
+    }
+
+    [Fact]
+    public async Task Loop_emits_error_block_for_unknown_tool()
+    {
+        var result = await Loop(new CallsToolModel("sign")).RunAsync(S, "x", default);
+
+        var block = Assert.Single(result.Blocks);
+        Assert.Equal("error", block.Type);
+        Assert.Equal("TOOL_NOT_ALLOWED", block.Error!.Code);
+    }
+
+    [Fact]
+    public async Task Loop_reconciles_await_confirm_to_idle_after_signed()
+    {
+        var session = S;
+        session.State = "AWAIT_CONFIRM";
+        session.Step = "AWAIT_CONFIRM";
+        session.ActiveTokenId = "t1";
+
+        var result = await Loop(new TextModel("Готово."), new StatusToolClient("SIGNED"))
+            .RunAsync(session, "что с платежом?", default);
+
+        Assert.Equal("IDLE", session.State);
+        Assert.Equal("IDLE", session.Step);
+        Assert.Null(session.ActiveTokenId);
+        Assert.Contains("CONFIRM_STATUS:SIGNED", result.Trace);
+        Assert.Contains(result.Blocks, b => b.Type == "text" && b.Text!.Contains("подписан"));
+    }
+}
+
+internal sealed class StatusToolClient(string status) : IMcpToolClient
+{
+    public Task<IReadOnlyList<ToolDescriptor>> ListToolsAsync(
+        string token, string sessionId, string step, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ToolDescriptor>>(
+            [TestCatalog.Descriptor("confirmations.get_status")]);
+
+    public Task<ToolResult> CallAsync(
+        string name, JsonElement args, string token, string sessionId, string step,
+        CancellationToken ct) =>
+        Task.FromResult(ToolResult.OkResult(
+            new JsonObject { ["status"] = status, ["tokenId"] = "t1" },
+            ToolMeta.Create("test")));
 }

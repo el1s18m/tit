@@ -54,7 +54,7 @@ public static class SessionEndpoints
             .Replace("Bearer ", "", StringComparison.Ordinal);
 
         var result = await loop.RunAsync(session, request.Text, ct);
-        return Results.Ok(new MessageResponse(result.Blocks, session.State));
+        return Results.Ok(new MessageResponse(session.Id, result.Blocks, session.State));
     }
 
     private static IResult TraceAsync(

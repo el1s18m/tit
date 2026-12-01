@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Hosting;
@@ -69,20 +70,41 @@ internal sealed class ConfirmModel : IChatModel
 
 internal sealed class ConfirmToolClient : IMcpToolClient
 {
-    public Task<IReadOnlyList<ToolDescriptor>> ListToolsAsync(string token, CancellationToken ct) =>
+    private static readonly DocumentView View = new(
+        555,
+        "PAYDOCBY",
+        new StatusView(17010, "Готов к подписанию", "Warning", "#F5A623"),
+        false,
+        "15",
+        "15.10.2026",
+        "3400.00",
+        "BYN",
+        new CounterpartyView("ООО Бета", "100000111", "BY00", "БПС-Банк", "BPSBBY2X"),
+        "BY02BPSB30121962750139330010",
+        "Оплата по счёту № 15",
+        []);
+
+    public Task<IReadOnlyList<ToolDescriptor>> ListToolsAsync(
+        string token, string sessionId, string step, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ToolDescriptor>>(
         [
             TestCatalog.Descriptor("confirmations.request_payment"),
             TestCatalog.Descriptor("confirmations.get_status")
         ]);
 
-    public Task<ToolResult> CallAsync(string name, JsonElement args, string token, CancellationToken ct) =>
-        Task.FromResult(ToolResult.OkResult(new JsonObject
-        {
-            ["tokenId"] = "t1",
-            ["draftId"] = 555,
-            ["state"] = "AWAIT_CONFIRM"
-        }, ToolMeta.Create("test")));
+    public Task<ToolResult> CallAsync(
+        string name, JsonElement args, string token, string sessionId, string step,
+        CancellationToken ct) =>
+        Task.FromResult(ToolResult.OkResult(
+            JsonSerializer.SerializeToNode(new
+            {
+                tokenId = "t1",
+                draftId = 555,
+                state = "AWAIT_CONFIRM",
+                expiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
+                document = View
+            })!,
+            ToolMeta.Create("test")));
 }
 
 public sealed class AgentHost(IChatModel model, IMcpToolClient? tools = null) :
@@ -156,9 +178,46 @@ public sealed class SessionApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("AWAIT_CONFIRM", json.RootElement.GetProperty("state").GetString());
+        Assert.Equal("s1", json.RootElement.GetProperty("sessionId").GetString());
 
         var blocks = json.RootElement.GetProperty("blocks").EnumerateArray().ToArray();
         Assert.NotEmpty(blocks);
+
+        var confirm = blocks.Single(b => b.GetProperty("type").GetString() == "confirm");
+        Assert.True(confirm.GetProperty("confirm").GetProperty("requiresExplicit").GetBoolean());
+        Assert.Equal("t1", confirm.GetProperty("confirm").GetProperty("tokenId").GetString());
+
+        var document = confirm.GetProperty("confirm").GetProperty("document");
+        Assert.Equal("3400.00", document.GetProperty("amount").GetString());
+        Assert.Equal("ООО Бета",
+            document.GetProperty("counterparty").GetProperty("name").GetString());
+
+        Assert.Contains(blocks, b => b.GetProperty("type").GetString() == "draft");
+    }
+
+    [Fact]
+    public async Task Bank_token_is_rejected()
+    {
+        using var host = new AgentHost(new TextModel("ok"), new FakeToolClient());
+        var handler = new JsonWebTokenHandler();
+        var bankToken = handler.CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = "tit-bank-mock",
+            Audience = "tit",
+            Expires = DateTime.UtcNow.AddMinutes(5),
+            Subject = new ClaimsIdentity([new Claim("sub", "2000000020")]),
+            SigningCredentials = new SigningCredentials(
+                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
+                    "tit-bank-mock-development-key-change-in-production")),
+                SecurityAlgorithms.HmacSha256)
+        });
+
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", bankToken);
+        var response = await client.PostAsJsonAsync("/api/agent/v1/sessions", new { });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]

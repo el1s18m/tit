@@ -15,7 +15,8 @@ internal sealed class ScriptedToolClient : IMcpToolClient
 
     public List<string> Calls { get; } = [];
 
-    public Task<IReadOnlyList<ToolDescriptor>> ListToolsAsync(string token, CancellationToken ct) =>
+    public Task<IReadOnlyList<ToolDescriptor>> ListToolsAsync(
+        string token, string sessionId, string step, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ToolDescriptor>>(
         [
             TestCatalog.Descriptor("documents.search"),
@@ -23,7 +24,9 @@ internal sealed class ScriptedToolClient : IMcpToolClient
             TestCatalog.Descriptor("confirmations.get_status")
         ]);
 
-    public Task<ToolResult> CallAsync(string name, JsonElement args, string token, CancellationToken ct)
+    public Task<ToolResult> CallAsync(
+        string name, JsonElement args, string token, string sessionId, string step,
+        CancellationToken ct)
     {
         Calls.Add(name);
         return Task.FromResult(_handler(name));
@@ -48,7 +51,7 @@ public sealed class FaultTests
         Assert.Contains(result.Blocks, b => b.Type == "text"
             && b.Text!.Contains("статус уточняется", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(result.Blocks, b => b.Type == "choices"
-            && b.Data!.ToJsonString().Contains("documents.get"));
+            && b.Items!.Any(i => i.Id == "documents.get"));
     }
 
     [Fact]
@@ -60,7 +63,7 @@ public sealed class FaultTests
         var result = await new ToolLoop(new CallsToolModel("documents.search"), client)
             .RunAsync(Session(), "найди операции", default);
 
-        Assert.Contains(result.Blocks, b => b.Type == "error" && b.Text!.Contains("BANK_ERROR"));
+        Assert.Contains(result.Blocks, b => b.Type == "error" && b.Error!.Code == "BANK_ERROR");
         Assert.DoesNotContain("sign", client.Calls);
     }
 

@@ -6,6 +6,7 @@ public sealed record SessionCreateResponse(string SessionId, long ClientId, Date
 
 public sealed record MessageRequest(string? Text);
 
-public sealed record MessageResponse(IReadOnlyList<TurnBlock> Blocks, string State);
+public sealed record MessageResponse(
+    string SessionId, IReadOnlyList<TurnBlock> Blocks, string State);
 
 public sealed record TraceResponse(IReadOnlyList<string> Trace);

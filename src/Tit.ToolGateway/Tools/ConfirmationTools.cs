@@ -1,12 +1,15 @@
 using System.Text.Json;
 using Tit.ToolContracts;
+using Tit.ToolGateway.Bank;
+using Tit.ToolGateway.Cabinet;
 using Tit.ToolGateway.Confirmations;
 using Tit.ToolGateway.Drafts;
 
 namespace Tit.ToolGateway.Tools;
 
 /// <summary>Requests a human confirmation token. It never signs and never accepts amount changes.</summary>
-public sealed class ConfirmRequestPaymentTool(ConfirmationService service, DraftStore store) : ToolBase
+public sealed class ConfirmRequestPaymentTool(
+    ConfirmationService service, DraftStore store, IBankApiClient bank) : ToolBase
 {
     public override ToolDescriptor Descriptor { get; } = new(
         "confirmations.request_payment",
@@ -41,6 +44,9 @@ public sealed class ConfirmRequestPaymentTool(ConfirmationService service, Draft
 
         var token = await service.IssueAsync(awaiting, ctx);
 
+        var document = await bank.GetDocumentAsync(
+            ctx.ClientId, draftId, ctx.AccessToken, ct);
+
         return Ok(new
         {
             tokenId = token.Id,
@@ -48,7 +54,7 @@ public sealed class ConfirmRequestPaymentTool(ConfirmationService service, Draft
             state = awaiting.State,
             expiresAt = token.ExpiresAt,
             draftHash = token.DraftHash,
-            attributes = awaiting.Attributes
+            document = CabinetService.ToView(document)
         }, meta);
     }
 }
