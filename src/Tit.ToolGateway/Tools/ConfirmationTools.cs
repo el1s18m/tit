@@ -88,7 +88,7 @@ public sealed class ConfirmGetStatusTool(
         if (token is null)
             return Task.FromResult(Fail("NOT_FOUND", "Подтверждение не найдено.", false, meta));
 
-        var draft = store.Get(token.DraftId);
+        var draft = store.GetOwned(token.DraftId, token.ClientId, token.SessionId);
         var status = StatusOf(token, draft);
 
         return Task.FromResult(Ok(new

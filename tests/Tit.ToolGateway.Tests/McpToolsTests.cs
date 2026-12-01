@@ -107,19 +107,19 @@ public sealed class McpToolsTests
 
         _store.Put(new DraftSnapshot(90, 2000000020, "s1",
             new Dictionary<string, string?> { ["COMMON_COLUMNS_AMOUNT"] = "10.00" }, "READY"));
-        var token = await service.IssueAsync(_store.Get(90)!, ctx);
+        var token = await service.IssueAsync(_store.GetOwned(90, 2000000020, "s1")!, ctx);
 
         var tool = new ConfirmGetStatusTool(service, _store, clock);
         var pending = await tool.InvokeAsync(ctx,
             FakeBankApiClient.Json($$"""{"tokenId":"{{token.Id}}"}"""), default);
         Assert.Equal("PENDING", pending.Data!["status"]!.GetValue<string>());
 
-        _store.Update(_store.Get(90)! with { State = "SIGNED" });
+        _store.Update(_store.GetOwned(90, 2000000020, "s1")! with { State = "SIGNED" });
         var signed = await tool.InvokeAsync(ctx,
             FakeBankApiClient.Json($$"""{"tokenId":"{{token.Id}}"}"""), default);
         Assert.Equal("SIGNED", signed.Data!["status"]!.GetValue<string>());
 
-        _store.Update(_store.Get(90)! with { State = "DECLINED" });
+        _store.Update(_store.GetOwned(90, 2000000020, "s1")! with { State = "DECLINED" });
         var declined = await tool.InvokeAsync(ctx,
             FakeBankApiClient.Json($$"""{"tokenId":"{{token.Id}}"}"""), default);
         Assert.Equal("DECLINED", declined.Data!["status"]!.GetValue<string>());
@@ -134,10 +134,10 @@ public sealed class McpToolsTests
 
         _store.Put(new DraftSnapshot(91, 2000000020, "s1",
             new Dictionary<string, string?> { ["COMMON_COLUMNS_AMOUNT"] = "10.00" }, "AWAIT_CONFIRM"));
-        var token = await service.IssueAsync(_store.Get(91)!, ctx);
+        var token = await service.IssueAsync(_store.GetOwned(91, 2000000020, "s1")!, ctx);
         var tool = new ConfirmGetStatusTool(service, _store, clock);
 
-        _store.Update(_store.Get(91)! with { State = "AWAIT_RECONCILE" });
+        _store.Update(_store.GetOwned(91, 2000000020, "s1")! with { State = "AWAIT_RECONCILE" });
         var unknown = await tool.InvokeAsync(ctx,
             FakeBankApiClient.Json($$"""{"tokenId":"{{token.Id}}"}"""), default);
         Assert.Equal("UNKNOWN", unknown.Data!["status"]!.GetValue<string>());

@@ -108,7 +108,7 @@ public sealed class ConfirmationTests
     public async Task Tampered_amount_rejected()
     {
         var token = await Issue();
-        var draft = _store.Get(555)!;
+        var draft = _store.GetOwned(555, 2000000020, "s1")!;
         var tampered = draft.Attributes.ToDictionary(a => a.Key, a => a.Value);
         tampered["COMMON_COLUMNS_AMOUNT"] = "500.00";
         _store.Update(draft with { Attributes = tampered });
