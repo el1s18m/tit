@@ -155,7 +155,7 @@ dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
 .top-actions,.identity{min-width:0}
 .identity>span:nth-child(2){max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .identity .avatar{flex-shrink:0}
-.info-page{display:grid;max-width:730px;gap:14px}
+.info-page{display:grid;gap:14px}
 .info-banner{display:flex;align-items:center;gap:14px;padding:21px;border:0;border-radius:16px;text-align:left;background:radial-gradient(ellipse at 75% 140%,#30a29b 0,transparent 58%),linear-gradient(125deg,#08454b,#087780);color:#fff}
 .info-banner span,.info-group button span{flex:1}
 .info-banner b,.info-banner small{display:block}
@@ -193,5 +193,23 @@ dialog{inline-size:min(475px,calc(100% - 24px));max-inline-size:calc(100% - 24px
   .floating-agent.moving{transition:none;cursor:grabbing}
   .floating-agent,.chat{bottom:calc(75px + env(safe-area-inset-bottom))}
   footer{margin-bottom:70px}
+}
+@media (min-width: 851px) {
+  .info-page {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 18px;
+  }
+  .info-banner {
+    grid-column: 1 / -1;
+    padding: 24px;
+  }
+  .info-banner b { font-size: 1.15rem; }
+  .info-banner small, .info-group h2 { font-size: .9rem; }
+  .info-group { min-width: 0; padding: 18px; }
+  .info-group button { min-height: 52px; font-size: 1rem; }
+}
+@media (min-width: 1200px) {
+  .info-page { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media(prefers-reduced-motion:reduce){.floating-agent{transition:none}}
