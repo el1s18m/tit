@@ -284,6 +284,9 @@ UI                 Tit.Agent                       Tit.BankMock
   `POST /_mock/faults` — включить сбой на N следующих вызовов, `GET /_mock/state` — отладка.
 - **Лог:** `logs/bank-requests.jsonl` — request_id, метод, путь, статус, длительность.
 
+Запуск, примеры запросов и управление сбоями — [docs/bank-mock.md](docs/bank-mock.md),
+решения по противоречиям раздела 9 — [docs/data-decisions.md](docs/data-decisions.md).
+
 ### 6.2. Tit.Agent
 
 **Граф сессии:**
@@ -429,8 +432,8 @@ confirm-токена, подпись, отмену по TTL, ошибки. Эт�
 
 | Этап | Результат | Проверка |
 |---|---|---|
-| 0 | `Tit.sln`, два хоста, health, docker-compose | `docker compose up`, оба `/health` живы |
-| 1 | `Tit.BankMock`: 7 эндпоинтов, EF Core, сиды, состояния | Контрактные тесты: 200/201/400/404/409/422 |
+| 0 | `Tit.slnx`, два хоста, health, docker-compose | `docker compose up`, оба `/health` живы |
+| 1 | `Tit.BankMock`: 7 эндпоинтов, EF Core, сиды, состояния — **готово**, см. `docs/bank-mock.md` | Ручной прогон: 200/201/400/404/409/422 |
 | 2 | `HttpBankApiClient` + Polly, аудит, трасса | Вызовы видны в `bank-requests.jsonl` |
 | 3 | `INluParser` (правила + LLM), SEARCH/FORECAST | «Сколько заплатил Гамме в ноябре» — с цифрами |
 | 4 | Черновик, confirm-токен, подпись | Полный цикл; отмена по TTL |
