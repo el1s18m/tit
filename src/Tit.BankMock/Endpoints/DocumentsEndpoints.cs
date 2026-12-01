@@ -13,7 +13,7 @@ namespace Tit.BankMock.Endpoints;
 
 public static class DocumentsEndpoints
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = ExceptionMiddleware.Json;
 
     private static readonly HashSet<string> AllowedAttributes = new(StringComparer.Ordinal)
     {
@@ -39,8 +39,91 @@ public static class DocumentsEndpoints
         api.MapGet("/clients/{id:long}/documents", GetDocumentsAsync);
         api.MapPost("/clients/{id:long}/documents", CreateDocumentAsync);
         api.MapPatch("/clients/{id:long}/documents/{documentId:long}", PatchDocumentAsync);
+        api.MapPost("/clients/{id:long}/documents/{documentId:long}/sign", SignDocumentAsync);
 
         return app;
+    }
+
+    private static async Task<IResult> SignDocumentAsync(
+        long id,
+        long documentId,
+        SignDocumentRequest? request,
+        [FromHeader(Name = "X-Idempotency-Key")] string? idempotencyKey,
+        ClaimsPrincipal user,
+        BankDbContext db,
+        IdempotencyService idempotency,
+        CancellationToken ct)
+    {
+        var clientExists = await db.Clients.AnyAsync(c => c.Id == id, ct);
+        if (!clientExists)
+            throw new BankApiException(404, $"Клиент с id={id} не найден в системе");
+
+        user.EnsureOwnClient(id);
+
+        if (request is null)
+            throw new BankApiException(400, "Тело запроса обязательно");
+
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
+            throw new BankApiException(400, "Заголовок X-Idempotency-Key обязателен");
+
+        if (request.SignerId is null or <= 0)
+            throw new BankApiException(400, "signerId обязателен");
+
+        var subject = long.TryParse(user.FindFirst("sub")?.Value, out var sub) ? sub : (long?)null;
+        if (subject != request.SignerId)
+            throw new BankApiException(403,
+                $"У пользователя signerId={request.SignerId} нет права подписи");
+
+        if (request.SignType is not ("GOS_ECP" or "OTP_SMS" or "MOBILE_ECP"))
+            throw new BankApiException(400, "signType должен быть GOS_ECP, OTP_SMS или MOBILE_ECP");
+
+        if (string.IsNullOrWhiteSpace(request.Signature))
+            throw new BankApiException(400, "signature обязателен");
+
+        if (!Convert.TryFromBase64String(request.Signature, new byte[request.Signature.Length], out _))
+            throw new BankApiException(422,
+                "Ошибка проверки ЭЦП: подпись не является корректной Base64-строкой");
+
+        var document = await db.Documents
+            .Include(d => d.Attributes)
+            .FirstOrDefaultAsync(d => d.Id == documentId && d.ClientId == id, ct);
+
+        if (document is null)
+            throw new BankApiException(404, $"Документ id={documentId} не найден у клиента {id}");
+
+        var requestHash = IdempotencyService.Hash(
+            $"{documentId}|{request.SignerId}|{request.SignType}|{request.Signature}");
+
+        var stored = await idempotency.FindAsync(idempotencyKey, requestHash, ct);
+        if (stored is not null)
+            return Results.Content(stored.Body, "application/json; charset=utf-8", statusCode: stored.StatusCode);
+
+        if (document.StatusId != StatusCatalog.ReadyToSign)
+            throw new BankApiException(409,
+                $"Документ id={documentId} нельзя подписать: текущий статус '{StatusCatalog.Name(document.StatusId)}' ({document.StatusId})");
+
+        document.StatusId = StatusCatalog.Accepted;
+        document.PostClientCreatorId ??= request.PostClientSignerId;
+
+        var received = DateTime.UtcNow.ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+        var receivedAttribute = document.Attributes
+            .FirstOrDefault(a => a.EnumName == "COMMON_COLUMNS_DATE_RECEIVED");
+
+        if (receivedAttribute is null)
+            document.Attributes.Add(new DocumentAttributeEntity
+            {
+                EnumName = "COMMON_COLUMNS_DATE_RECEIVED",
+                Value = received
+            });
+        else
+            receivedAttribute.Value = received;
+
+        await db.SaveChangesAsync(ct);
+
+        var body = JsonSerializer.Serialize(ToDto(document), Json);
+        await idempotency.SaveAsync(idempotencyKey, requestHash, 200, body, ct);
+
+        return Results.Content(body, "application/json; charset=utf-8", statusCode: 200);
     }
 
     private static async Task<IResult> CreateDocumentAsync(

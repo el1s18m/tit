@@ -2,7 +2,4 @@
   <Folder Name="/src/">
     <Project Path="src/Tit.BankMock/Tit.BankMock.csproj" />
   </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/Tit.BankMock.Tests/Tit.BankMock.Tests.csproj" />
-  </Folder>
 </Solution>

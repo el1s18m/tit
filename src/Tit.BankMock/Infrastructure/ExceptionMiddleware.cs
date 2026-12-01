@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Tit.BankMock.Contracts;
 using Tit.BankMock.Domain;
@@ -9,7 +10,10 @@ namespace Tit.BankMock.Infrastructure;
 /// </summary>
 public sealed class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddleware> logger)
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -20,6 +24,14 @@ public sealed class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionM
         catch (BankApiException ex)
         {
             await WriteAsync(context, ex.Status, ex.Message);
+        }
+        catch (BadHttpRequestException ex)
+        {
+            // Невалидный JSON, кривой id в пути и прочие ошибки биндинга.
+            await WriteAsync(context, ex.StatusCode,
+                ex.StatusCode == 400
+                    ? "Некорректный запрос: проверьте тело и параметры"
+                    : "Ошибка обработки запроса");
         }
         catch (Exception ex)
         {
