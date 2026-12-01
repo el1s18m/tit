@@ -1,6 +1,11 @@
 namespace Tit.Agent.Llm;
 
-public sealed record ChatMessage(string Role, string Content, IReadOnlyList<ToolCall>? ToolCalls = null);
+public sealed record ChatMessage(
+    string Role,
+    string Content,
+    IReadOnlyList<ToolCall>? ToolCalls = null,
+    string? ToolCallId = null,
+    string? Name = null);
 
 public sealed record ToolCall(string Id, string Name, System.Text.Json.JsonElement Arguments);
 

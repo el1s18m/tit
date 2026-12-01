@@ -90,7 +90,8 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                                 "TOOL_NOT_ALLOWED",
                                 $"Инструмент «{call.Name}» отсутствует в активном наборе.",
                                 false,
-                                ToolMeta.Create(Guid.NewGuid().ToString("N")))))));
+                                ToolMeta.Create(Guid.NewGuid().ToString("N"))))),
+                        ToolCallId: call.Id, Name: call.Name));
                     return new TurnResult(blocks, trace, false);
                 }
 
@@ -107,7 +108,8 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                         Guard.OutputGuard.Sanitize(
                             $"Не удалось выполнить {call.Name}: {code}. {result.Error?.Message}")));
                     session.Messages.Add(new ChatMessage("tool",
-                        Guard.UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result))));
+                        Guard.UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result)),
+                        ToolCallId: call.Id, Name: call.Name));
                     continue;
                 }
 
@@ -136,7 +138,8 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
 
                 blocks.Add(new TurnBlock("data", Data: JsonSerializer.SerializeToNode(result)));
                 session.Messages.Add(new ChatMessage("tool",
-                    Guard.UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result))));
+                    Guard.UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result)),
+                    ToolCallId: call.Id, Name: call.Name));
             }
 
             if (calledTool && step + 1 >= MaxSteps)

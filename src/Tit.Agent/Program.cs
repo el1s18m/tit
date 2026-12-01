@@ -46,7 +46,7 @@ public partial class Program
             http.BaseAddress = new Uri(configuration["Gateway:BaseUrl"] ?? "http://localhost:5090"));
 
         if (bool.TryParse(configuration["Agent:Llm:Enabled"], out var llmEnabled) && llmEnabled)
-            builder.Services.AddHttpClient<IChatModel, OllamaChatModel>();
+            builder.Services.AddHttpClient<IChatModel, OpenAiChatModel>();
         else
             builder.Services.AddSingleton<IChatModel, RulePlanner>();
 
