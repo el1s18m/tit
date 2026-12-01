@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { Activity, BookOpen, Clock, Info, LockKeyhole, Mail, Menu, MessageCircle, SquarePlus, UserRound, ArrowDownLeft, ArrowUpRight, Bell, Building2, Check, ChevronDown, ChevronRight, CircleHelp, Copy, CreditCard, Download, FileText, House, LayoutGrid, ListFilter, Plus, Search, Send, Sparkles, Star, Wallet, X } from 'lucide-vue-next'
 import { getAgentReply, money } from './mock'
 import { demoBank, fields, organizations, type Account, type Counterparty, type DocumentItem } from './bank'
@@ -98,6 +98,23 @@ const rows = computed(() => documents.value.filter(d => {
   return (d.name + ' ' + d.purpose).toLowerCase().includes(search.value.trim().toLowerCase())
 }))
 const heading = computed(() => navigation.find(item => item.id === page.value)?.title ?? 'Обзор')
+const themeHues = [185, 205, 230, 258, 280, 320, 348, 18, 38, 145]
+const themeHue = ref(185)
+function applyTheme(hue: number) {
+  themeHue.value = hue
+  document.documentElement.style.setProperty('--hue', String(hue))
+  localStorage.setItem('theme-hue', String(hue))
+}
+function shuffleTheme(event: MouseEvent) {
+  const target = event.target as HTMLElement
+  if (target.closest('button, select, a, label, input')) return
+  const options = themeHues.filter(hue => hue !== themeHue.value)
+  applyTheme(options[Math.floor(Math.random() * options.length)]!)
+}
+onMounted(() => {
+  const stored = Number(localStorage.getItem('theme-hue'))
+  applyTheme(themeHues.includes(stored) ? stored : 185)
+})
 function navigate(id: string, tab = 'Все') {
   if (id === 'create') return createPayment()
   menuOpen.value = false
@@ -291,12 +308,12 @@ function openService(title: string) {
         </div>
         <template v-if="page === 'home'">
           <div class="overview-grid">
-            <section class="account">
+            <section class="account" title="Нажмите на пустое место, чтобы сменить цвет" @click="shuffleTheme">
               <div class="account-header"><span><Wallet :size="18" /> Расчётный счёт</span><label class="account-select"><select v-model.number="accountIndex" aria-label="Выбрать счёт" @change="filter = 'Все'"><option v-for="(item, index) in accounts" :key="item.number" :value="index">{{ item.currency }} · {{ item.number.slice(-4) }}</option></select><ChevronDown :size="15" /></label></div>
               <div class="balance"><p>Доступный остаток</p><strong>{{ money(account.balance) }} <small>{{ account.currency }}</small></strong><button class="number" @click="copyAccount">{{ account.number }} <Copy :size="14" /></button></div>
               <div class="account-actions"><button @click="openModal('details')"><Building2 :size="17" /> Реквизиты</button><button @click="downloadStatement"><Download :size="17" /> Выписка</button><button @click="openService('Бизнес-карты')"><CreditCard :size="17" /> Карты</button></div>
             </section>
-            <section class="assistant-card">
+            <section class="assistant-card" title="Нажмите на пустое место, чтобы сменить цвет" @click="shuffleTheme">
               <div class="orbit-art" aria-hidden="true"><i></i><i></i><i></i><Sparkles :size="48" :stroke-width="1.25" /></div>
               <div class="agent-mark"><Sparkles :size="21" /></div>
               <h2>ИИ-помощник</h2><p>Найдёт нужную операцию, покажет остаток или поможет создать платёж.</p>
