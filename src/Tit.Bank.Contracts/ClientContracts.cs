@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Tit.BankMock.Contracts;
+namespace Tit.Bank.Contracts;
 
 public sealed record ClientDto(
     [property: JsonPropertyName("Id")] long Id,

@@ -1,4 +1,4 @@
-namespace Tit.BankMock.Contracts;
+namespace Tit.Bank.Contracts;
 
 public sealed record CreateDocumentRequest(
     string? DocType,

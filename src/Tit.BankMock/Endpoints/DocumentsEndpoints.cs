@@ -3,7 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Tit.BankMock.Contracts;
+using Tit.Bank.Contracts;
 using Tit.BankMock.Data;
 using Tit.BankMock.Data.Entities;
 using Tit.BankMock.Domain;

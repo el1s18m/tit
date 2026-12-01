@@ -1,4 +1,4 @@
-namespace Tit.BankMock.Contracts;
+namespace Tit.Bank.Contracts;
 
 public sealed record AttributeDto(string EnumName, string? Value);
 

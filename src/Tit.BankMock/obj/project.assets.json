@@ -402,6 +402,16 @@
             "related": ".xml"
           }
         }
+      },
+      "Tit.Bank.Contracts/1.0.0": {
+        "type": "project",
+        "framework": ".NETCoreApp,Version=v10.0",
+        "compile": {
+          "bin/placeholder/Tit.Bank.Contracts.dll": {}
+        },
+        "runtime": {
+          "bin/placeholder/Tit.Bank.Contracts.dll": {}
+        }
       }
     }
   },
@@ -856,12 +866,18 @@
         "system.identitymodel.tokens.jwt.8.19.2.nupkg.sha512",
         "system.identitymodel.tokens.jwt.nuspec"
       ]
+    },
+    "Tit.Bank.Contracts/1.0.0": {
+      "type": "project",
+      "path": "../Tit.Bank.Contracts/Tit.Bank.Contracts.csproj",
+      "msbuildProject": "../Tit.Bank.Contracts/Tit.Bank.Contracts.csproj"
     }
   },
   "projectFileDependencyGroups": {
     "net10.0": [
       "Microsoft.AspNetCore.Authentication.JwtBearer >= 10.0.11",
-      "Microsoft.EntityFrameworkCore.Sqlite >= 10.0.11"
+      "Microsoft.EntityFrameworkCore.Sqlite >= 10.0.11",
+      "Tit.Bank.Contracts >= 1.0.0"
     ]
   },
   "packageFolders": {
@@ -897,7 +913,11 @@
         "net10.0": {
           "framework": "net10.0",
           "targetAlias": "net10.0",
-          "projectReferences": {}
+          "projectReferences": {
+            "C:\\Users\\el1s18m\\Desktop\\tit\\src\\Tit.Bank.Contracts\\Tit.Bank.Contracts.csproj": {
+              "projectPath": "C:\\Users\\el1s18m\\Desktop\\tit\\src\\Tit.Bank.Contracts\\Tit.Bank.Contracts.csproj"
+            }
+          }
         }
       },
       "warningProperties": {

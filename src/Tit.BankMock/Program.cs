@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Tit.BankMock.Auth;
-using Tit.BankMock.Contracts;
+using Tit.Bank.Contracts;
 using Tit.BankMock.Data;
 using Tit.BankMock.Domain;
 using Tit.BankMock.Endpoints;
