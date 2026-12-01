@@ -1,11 +1,15 @@
 using Microsoft.EntityFrameworkCore;
+using Tit.BankMock.Auth;
 using Tit.BankMock.Data;
+using Tit.BankMock.Endpoints;
+using Tit.BankMock.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
 var dbPath = builder.Configuration["Database:Path"] ?? "bank.db";
 builder.Services.AddDbContext<BankDbContext>(options =>
     options.UseSqlite($"Data Source={dbPath}"));
+builder.Services.AddMockAuth(builder.Configuration);
 
 var app = builder.Build();
 
@@ -19,7 +23,15 @@ using (var scope = app.Services.CreateScope())
     await FixtureSeeder.SeedAsync(db, fixturesPath);
 }
 
+app.UseMiddleware<RequestIdMiddleware>();
+app.UseMiddleware<ExceptionMiddleware>();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapDevEndpoints();
+app.MapClientsEndpoints();
 
 app.Run();
 
