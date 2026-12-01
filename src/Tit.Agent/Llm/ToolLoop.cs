@@ -94,6 +94,12 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools)
                 var result = await tools.CallAsync(call.Name, call.Arguments, session.AccessToken, ct);
                 trace.Add(result.Ok ? $"TOOL_CALL_ALLOWED:{call.Name}" : $"TOOL_CALL_DENIED:{call.Name}:{result.Error?.Code}");
 
+                if (result.Ok && call.Name == "confirmations.request_payment")
+                {
+                    session.State = "AWAIT_CONFIRM";
+                    session.Step = "AWAIT_CONFIRM";
+                }
+
                 blocks.Add(new TurnBlock("data", Data: JsonSerializer.SerializeToNode(result)));
                 session.Messages.Add(new ChatMessage("tool", JsonSerializer.Serialize(result)));
             }

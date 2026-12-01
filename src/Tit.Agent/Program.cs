@@ -1,0 +1,61 @@
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using Tit.Agent.Api;
+using Tit.Agent.Llm;
+using Tit.Agent.Sessions;
+using Tit.Agent.Tools;
+
+namespace Tit.Agent;
+
+public partial class Program
+{
+    public static void Main(string[] args)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+        var configuration = builder.Configuration;
+
+        builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer(options =>
+            {
+                options.MapInboundClaims = false;
+                options.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidateIssuer = true,
+                    ValidIssuer = "tit-bank-mock",
+                    ValidateAudience = true,
+                    ValidAudience = "tit",
+                    ValidateLifetime = true,
+                    ValidateIssuerSigningKey = true,
+                    IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
+                        configuration["Auth:Key"] ?? "tit-bank-mock-development-key-change-in-production")),
+                    ClockSkew = TimeSpan.FromSeconds(30)
+                };
+            });
+        builder.Services.AddAuthorization();
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<SessionStore>();
+        builder.Services.AddSingleton<ToolCatalogCache>();
+        builder.Services.AddSingleton<IMcpToolClient, McpToolClient>();
+        builder.Services.AddSingleton<ToolLoop>();
+
+        builder.Services.AddHttpClient("gateway", http =>
+            http.BaseAddress = new Uri(configuration["Gateway:BaseUrl"] ?? "http://localhost:5090"));
+
+        if (bool.TryParse(configuration["Agent:Llm:Enabled"], out var llmEnabled) && llmEnabled)
+            builder.Services.AddHttpClient<IChatModel, OllamaChatModel>();
+        else
+            builder.Services.AddSingleton<IChatModel, RulePlanner>();
+
+        var app = builder.Build();
+
+        app.UseAuthentication();
+        app.UseAuthorization();
+
+        app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+        app.MapSessionEndpoints();
+
+        app.Run();
+    }
+}
