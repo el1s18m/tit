@@ -53,10 +53,10 @@ public sealed class McpToolClient(
     private async Task<McpClient> ConnectAsync(string token, CancellationToken ct)
     {
         var httpContext = httpContextAccessor.HttpContext;
-        var baseAddress = httpClientFactory.CreateClient("gateway").BaseAddress
-            ?? new Uri("http://localhost:5090");
+        var http = httpClientFactory.CreateClient("gateway");
+        var baseAddress = http.BaseAddress ?? new Uri("http://localhost:5090");
+        http.BaseAddress = baseAddress;
 
-        var http = new HttpClient { BaseAddress = baseAddress };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         AddHeader(http, "X-Session-Id", Header(httpContext, "X-Session-Id") ?? "default");
         AddHeader(http, "X-Step", Header(httpContext, "X-Step") ?? "IDLE");

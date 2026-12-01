@@ -22,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Tit.Agent\Tit.Agent.csproj" />
     <ProjectReference Include="..\..\src\Tit.ToolContracts\Tit.ToolContracts.csproj" />
+    <ProjectReference Include="..\..\src\Tit.ToolGateway\Tit.ToolGateway.csproj" />
   </ItemGroup>
 
 </Project>
