@@ -37,15 +37,15 @@ public sealed class DocumentsSaveTool(IBankApiClient bank, DraftStore store) : T
     {
         var meta = ToolMeta.Create(Guid.NewGuid().ToString("N"));
 
-        var attributes = args.GetProperty("attributes")
+        var raw = args.GetProperty("attributes")
             .EnumerateObject()
             .ToDictionary(
                 p => p.Name,
                 p => p.Value.ValueKind == JsonValueKind.Null ? null : p.Value.GetString(),
                 StringComparer.Ordinal);
 
-        if (attributes.Count == 0)
-            return Fail("INVALID_ARGUMENTS", "Нужен хотя бы один атрибут.", false, meta);
+        if (!DocumentAttributes.TryNormalize(raw, out var attributes, out var error))
+            return Fail("INVALID_ARGUMENTS", error!, false, meta);
 
         long? draftId = args.TryGetProperty("draftId", out var id) ? id.GetInt64() : null;
 
