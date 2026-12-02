@@ -84,19 +84,8 @@ public sealed class CabinetService(IBankApiClient bank)
         string token, CancellationToken ct)
     {
         var documentId = await bank.CreateDocumentAsync(
-            clientId, Guid.NewGuid().ToString("N"), token, ct);
-
-        DocumentDto document;
-        if (attributes is { Count: > 0 })
-        {
-            document = await bank.PatchDocumentAsync(
-                clientId, documentId, attributes, null, token, ct);
-        }
-        else
-        {
-            document = await bank.GetDocumentAsync(clientId, documentId, token, ct);
-        }
-
+            clientId, Guid.NewGuid().ToString("N"), token, ct, attributes);
+        var document = await bank.GetDocumentAsync(clientId, documentId, token, ct);
         return ToView(document);
     }
 

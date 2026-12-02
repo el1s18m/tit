@@ -161,9 +161,14 @@ public static class DocumentsEndpoints
             throw new BankApiException(403,
                 $"У пользователя customerCreatorId={request.CustomerCreatorId} нет прав на создание документов");
 
-        var requestHash = IdempotencyService.Hash(
-            $"{id}|PAYDOCBY|{request.ServiceType}|{request.CustomerCreatorId}");
+        var attributes = request.Attributes;
+        var requestPayload = $"{id}|PAYDOCBY|{request.ServiceType}|{request.CustomerCreatorId}";
+        if (attributes is { Count: > 0 })
+            requestPayload += "|" + JsonSerializer.Serialize(
+                attributes.OrderBy(a => a?.EnumName, StringComparer.Ordinal), Json);
+        var requestHash = IdempotencyService.Hash(requestPayload);
 
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var stored = await idempotency.FindAsync(idempotencyKey, requestHash, ct);
         if (stored is not null)
         {
@@ -176,11 +181,14 @@ public static class DocumentsEndpoints
         var postId = long.TryParse(user.FindFirst("post_id")?.Value, out var p) ? p : (long?)null;
 
         var document = DocumentFactory.Create(id, nextId, request.CustomerCreatorId.Value, postId);
+        if (attributes is { Count: > 0 })
+            ApplyAttributes(document, attributes);
         db.Documents.Add(document);
         await db.SaveChangesAsync(ct);
 
         var body = JsonSerializer.Serialize(new { id = nextId }, Json);
         await idempotency.SaveAsync(idempotencyKey, requestHash, 201, body, ct);
+        await transaction.CommitAsync(ct);
 
         return Results.Created($"/api/v1/clients/{id}/documents/{nextId}", new { id = nextId });
     }
@@ -222,43 +230,7 @@ public static class DocumentsEndpoints
                 throw new BankApiException(409,
                     $"Редактирование запрещено: документ id={documentId} находится в статусе '{StatusCatalog.Name(document.StatusId)}' ({document.StatusId})");
 
-            if (incoming.Any(a => string.IsNullOrWhiteSpace(a.EnumName)))
-                throw new BankApiException(400, "У каждого атрибута должен быть enumName");
-
-            var duplicate = incoming
-                .GroupBy(a => a.EnumName!, StringComparer.Ordinal)
-                .FirstOrDefault(g => g.Count() > 1);
-
-            if (duplicate is not null)
-                throw new BankApiException(400, $"Атрибут {duplicate.Key} передан более одного раза");
-
-            var unknown = incoming.FirstOrDefault(a => !AllowedAttributes.Contains(a.EnumName!));
-            if (unknown is not null)
-                throw new BankApiException(400, $"Неизвестный или read-only атрибут {unknown.EnumName}");
-
-            foreach (var attribute in incoming)
-                ValidateValue(attribute.EnumName!, attribute.Value);
-
-            foreach (var attribute in incoming)
-            {
-                var existing = document.Attributes
-                    .FirstOrDefault(a => a.EnumName == attribute.EnumName);
-
-                if (existing is null)
-                {
-                    document.Attributes.Add(new DocumentAttributeEntity
-                    {
-                        EnumName = attribute.EnumName!,
-                        Value = string.IsNullOrEmpty(attribute.Value) ? null : attribute.Value
-                    });
-                }
-                else
-                {
-                    existing.Value = string.IsNullOrEmpty(attribute.Value) ? null : attribute.Value;
-                }
-            }
-
-            DocumentCompleteness.ApplyStatus(document);
+            ApplyAttributes(document, incoming);
         }
         else if (incoming is { Count: 0 } && request.IsFavorite is null)
         {
@@ -271,6 +243,38 @@ public static class DocumentsEndpoints
         await db.SaveChangesAsync(ct);
 
         return Results.Ok(ToDto(document));
+    }
+
+    private static void ApplyAttributes(DocumentEntity document, List<AttributeInput> incoming)
+    {
+        if (incoming.Any(a => string.IsNullOrWhiteSpace(a?.EnumName)))
+            throw new BankApiException(400, "У каждого атрибута должен быть enumName");
+
+        var duplicate = incoming
+            .GroupBy(a => a.EnumName!, StringComparer.Ordinal)
+            .FirstOrDefault(g => g.Count() > 1);
+
+        if (duplicate is not null)
+            throw new BankApiException(400, $"Атрибут {duplicate.Key} передан более одного раза");
+
+        var unknown = incoming.FirstOrDefault(a => !AllowedAttributes.Contains(a.EnumName!));
+        if (unknown is not null)
+            throw new BankApiException(400, $"Неизвестный или read-only атрибут {unknown.EnumName}");
+
+        foreach (var attribute in incoming)
+            ValidateValue(attribute.EnumName!, attribute.Value);
+
+        foreach (var attribute in incoming)
+        {
+            var value = string.IsNullOrEmpty(attribute.Value) ? null : attribute.Value;
+            var existing = document.Attributes.FirstOrDefault(a => a.EnumName == attribute.EnumName);
+            if (existing is null)
+                document.Attributes.Add(new DocumentAttributeEntity { EnumName = attribute.EnumName!, Value = value });
+            else
+                existing.Value = value;
+        }
+
+        DocumentCompleteness.ApplyStatus(document);
     }
 
     private static void ValidateValue(string enumName, string? value)

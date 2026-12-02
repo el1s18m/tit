@@ -15,12 +15,8 @@ public sealed class BankMockHost : WebApplicationFactory<global::Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-            new Dictionary<string, string?>
-            {
-                ["Database:Path"] = _dbPath,
-                ["Fixtures:Path"] = Path.Combine(AppContext.BaseDirectory, "Fixtures")
-            }));
+        builder.UseSetting("Database:Path", _dbPath);
+        builder.UseSetting("Fixtures:Path", Path.Combine(AppContext.BaseDirectory, "Fixtures"));
     }
 
     public string TokenFor(long clientId) =>
@@ -108,5 +104,29 @@ public sealed class HttpBankApiClientTests : IClassFixture<BankMockHost>
         var ex = await Assert.ThrowsAsync<BankApiException>(
             () => _sut.GetDocumentAsync(2000000020, 1, _token, default));
         Assert.Equal(404, ex.Status);
+    }
+
+    [Fact]
+    public async Task Rejected_create_attributes_do_not_leave_an_empty_document()
+    {
+        const long clientId = 2000000020;
+        var query = new DocumentQuery(null, null, null, null, 100);
+        var before = await _sut.SearchDocumentsAsync(clientId, query, _token, default);
+        var key = Guid.NewGuid().ToString("N");
+        var attributes = new Dictionary<string, string?> { ["COMMON_COLUMNS_CONTRAGENT_ACCOUNT"] = "BY000" };
+
+        var error = await Assert.ThrowsAsync<BankApiException>(
+            () => _sut.CreateDocumentAsync(clientId, key, _token, default, attributes));
+
+        Assert.Equal(422, error.Status);
+        var after = await _sut.SearchDocumentsAsync(clientId, query, _token, default);
+        Assert.Equal(before.Select(d => d.Id), after.Select(d => d.Id));
+
+        attributes["COMMON_COLUMNS_CONTRAGENT_ACCOUNT"] = Client020Account;
+        var id = await _sut.CreateDocumentAsync(clientId, key, _token, default, attributes);
+        var document = await _sut.GetDocumentAsync(clientId, id, _token, default);
+        Assert.Contains(document.Attributes, a =>
+            a.EnumName == "COMMON_COLUMNS_CONTRAGENT_ACCOUNT" && a.Value == Client020Account);
+        Assert.Equal(id, await _sut.CreateDocumentAsync(clientId, key, _token, default, attributes));
     }
 }
