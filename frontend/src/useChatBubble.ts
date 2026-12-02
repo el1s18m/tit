@@ -5,7 +5,7 @@ export function useChatBubble(open: () => void) {
   const moving = ref(false)
   const button = ref<HTMLButtonElement>()
   let gesture: { id: number; x: number; y: number; left: number; top: number } | undefined
-  let suppressClickUntil = 0
+  let dragged = false
 
   function clamp(x: number, y: number) {
     const navTop = document.querySelector('.mobile-nav')?.getBoundingClientRect().top || window.innerHeight
@@ -24,6 +24,7 @@ export function useChatBubble(open: () => void) {
 
   function start(event: PointerEvent) {
     if (event.button !== 0 || !event.isPrimary || !matchMedia('(max-width: 850px)').matches || !button.value) return
+    dragged = false
     const { left, top } = button.value.getBoundingClientRect()
     gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, left, top }
     button.value.setPointerCapture(event.pointerId)
@@ -42,12 +43,13 @@ export function useChatBubble(open: () => void) {
     if (moving.value && position.value) {
       const midpoint = (position.value.x + (button.value?.offsetWidth ?? 51) / 2)
       position.value = clamp(midpoint < innerWidth / 2 ? 10 : innerWidth, position.value.y)
-      suppressClickUntil = performance.now() + 350
+      dragged = true
     }
     moving.value = false
   }
   function click(event: MouseEvent) {
-    if (event.detail === 0 || performance.now() >= suppressClickUntil) open()
+    if (event.detail === 0 || !dragged) open()
+    dragged = false
   }
   const style = computed(() => position.value && { '--bubble-x': `${position.value.x}px`, '--bubble-y': `${position.value.y}px` })
   return { button, style, moving, start, move, finish, click }

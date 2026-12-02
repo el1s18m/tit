@@ -77,7 +77,9 @@ public sealed class DemoBank : IBankApiClient
             ? Task.FromResult(new BalanceDto(account, 2000000020, new CurrencyDto("933", "BYN"), "24950.00"))
             : throw new BankApiException(403, "FORBIDDEN", "Чужой счёт.");
 
-    public Task<long> CreateDocumentAsync(long clientId, string idempotencyKey, string token, CancellationToken ct) =>
+    public Task<long> CreateDocumentAsync(
+        long clientId, string idempotencyKey, string token, CancellationToken ct,
+        IReadOnlyDictionary<string, string?>? attributes = null) =>
         throw new NotSupportedException();
 
     public Task<DocumentDto> PatchDocumentAsync(

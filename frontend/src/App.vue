@@ -380,8 +380,29 @@ function openInfo(action: string) {
   void openModal(action)
 }
 async function copyAccount() {
+  const number = account.value.number
+  if (!number) return
+
   try {
-    await navigator.clipboard.writeText(account.value.number)
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(number)
+    } else {
+      // The Clipboard API is unavailable when the cabinet is opened over LAN HTTP.
+      const field = document.createElement('textarea')
+      field.value = number
+      field.readOnly = true
+      field.style.cssText = 'position:fixed;opacity:0'
+      const focus = document.activeElement
+      const container = dialog.value?.open ? dialog.value : document.body
+      container.append(field)
+      try {
+        field.select()
+        if (!document.execCommand('copy')) throw new Error('Clipboard copy was blocked')
+      } finally {
+        field.remove()
+        if (focus instanceof HTMLElement) focus.focus()
+      }
+    }
     notify('Номер счёта скопирован')
   } catch { notify('Номер можно скопировать из окна реквизитов') }
 }

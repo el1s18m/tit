@@ -79,12 +79,25 @@ public sealed class FakeBankApiClient : IBankApiClient
         return Task.FromResult(new BalanceDto(account, info.ClientId, new CurrencyDto("933", "BYN"), info.Amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)));
     }
 
-    public Task<long> CreateDocumentAsync(long clientId, string idempotencyKey, string token, CancellationToken ct)
+    public Task<long> CreateDocumentAsync(
+        long clientId, string idempotencyKey, string token, CancellationToken ct,
+        IReadOnlyDictionary<string, string?>? attributes = null)
     {
         LastIdempotencyKey = idempotencyKey;
         LastCreate = new CreateCall(clientId, clientId, idempotencyKey);
         var id = NextDocumentId++;
-        Documents.Add(EmptyDocument(id, clientId));
+        var document = EmptyDocument(id, clientId);
+        if (attributes is { Count: > 0 })
+        {
+            document = document with
+            {
+                Attributes = document.Attributes
+                    .Where(a => !attributes.ContainsKey(a.EnumName))
+                    .Concat(attributes.Select(a => new AttributeDto(a.Key, a.Value)))
+                    .ToArray()
+            };
+        }
+        Documents.Add(document);
         return Task.FromResult(id);
     }
 

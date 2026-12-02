@@ -96,12 +96,14 @@ public sealed class HttpBankApiClient(HttpClient http, TimeSpan? retryDelay = nu
     }
 
     public async Task<long> CreateDocumentAsync(
-        long clientId, string idempotencyKey, string token, CancellationToken ct)
+        long clientId, string idempotencyKey, string token, CancellationToken ct,
+        IReadOnlyDictionary<string, string?>? attributes = null)
     {
         var request = new CreateDocumentRequest(
             DocType: "PAYDOCBY",
             ServiceType: "MOBILE_CLIENT",
-            CustomerCreatorId: ReadLongClaim(token, "sub"));
+            CustomerCreatorId: ReadLongClaim(token, "sub"),
+            Attributes: attributes?.Select(a => new AttributeInput(a.Key, a.Value)).ToList());
 
         using var message = NewRequest(
             HttpMethod.Post, $"/api/v1/clients/{clientId}/documents", token);

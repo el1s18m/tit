@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
 
 namespace Tit.BankMock.Tests;
 
@@ -11,14 +10,8 @@ public sealed class BankMockFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.ConfigureAppConfiguration((_, config) =>
-        {
-            config.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Database:Path"] = _dbPath,
-                ["Fixtures:Path"] = Path.Combine(AppContext.BaseDirectory, "Fixtures")
-            });
-        });
+        builder.UseSetting("Database:Path", _dbPath);
+        builder.UseSetting("Fixtures:Path", Path.Combine(AppContext.BaseDirectory, "Fixtures"));
     }
 
     protected override void Dispose(bool disposing)

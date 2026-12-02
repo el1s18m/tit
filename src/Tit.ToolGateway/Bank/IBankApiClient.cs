@@ -33,7 +33,8 @@ public interface IBankApiClient
     Task<BalanceDto> GetBalanceAsync(string account, string token, CancellationToken ct);
 
     Task<long> CreateDocumentAsync(
-        long clientId, string idempotencyKey, string token, CancellationToken ct);
+        long clientId, string idempotencyKey, string token, CancellationToken ct,
+        IReadOnlyDictionary<string, string?>? attributes = null);
 
     Task<DocumentDto> PatchDocumentAsync(
         long clientId, long documentId, IReadOnlyDictionary<string, string?>? attributes,
