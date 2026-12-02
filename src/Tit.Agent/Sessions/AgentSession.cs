@@ -17,7 +17,30 @@ public sealed class AgentSession
     public string? ActiveTokenId { get; set; }
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
 
+    /// <summary>Structured record of every turn: what was asked, done, found and missing.</summary>
+    public List<Explain.TurnTrace> Turns { get; } = [];
+
     public void ResetStep() => Step = "IDLE";
+
+    /// <summary>The latest turn that did real work (not a "почему?" question).</summary>
+    public Explain.TurnTrace? LastScenarioTurn => Turns.LastOrDefault(t => !t.IsExplain);
+
+    /// <summary>
+    /// Turns of the current scenario, oldest first: the latest working turn plus the turns it
+    /// continues (an answer to a clarifying question, a pending confirmation).
+    /// </summary>
+    public IReadOnlyList<Explain.TurnTrace> CurrentScenario()
+    {
+        var work = Turns.Where(t => !t.IsExplain).ToList();
+        if (work.Count == 0)
+            return [];
+
+        var start = work.Count - 1;
+        while (start > 0 && work[start].ContinuesPrevious)
+            start--;
+
+        return work.GetRange(start, work.Count - start);
+    }
 }
 
 public sealed class SessionStore

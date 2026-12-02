@@ -39,13 +39,25 @@ public sealed class ConfirmRequestPaymentTool(
         if (snapshot.State is not ("DRAFT" or "READY"))
             return Fail("INVALID_STATE", $"Черновик в состоянии {snapshot.State}, подтверждение недоступно.", false, meta);
 
-        var awaiting = snapshot with { State = "AWAIT_CONFIRM" };
+        // The bank document is the truth: the person is shown exactly what the bank holds,
+        // and the token hash is computed over the same requisites.
+        var document = await bank.GetDocumentAsync(ctx.ClientId, draftId, ctx.AccessToken, ct);
+        var attributes = DraftMapping.ToDictionary(document);
+        var missing = DraftRequisites.Missing(attributes);
+
+        if (missing.Count > 0)
+        {
+            store.Update(snapshot with { Attributes = attributes, State = DraftStore.StateFromStatus(document.Status.Id) });
+            return Fail("DRAFT_INCOMPLETE",
+                $"Черновик не готов к подписанию: не заполнены {string.Join(", ", missing)}. " +
+                "Подтверждение не запрашивалось — сначала дополните реквизиты.",
+                false, meta);
+        }
+
+        var awaiting = snapshot with { Attributes = attributes, State = "AWAIT_CONFIRM" };
         store.Update(awaiting);
 
         var token = await service.IssueAsync(awaiting, ctx);
-
-        var document = await bank.GetDocumentAsync(
-            ctx.ClientId, draftId, ctx.AccessToken, ct);
 
         return Ok(new
         {
@@ -54,7 +66,9 @@ public sealed class ConfirmRequestPaymentTool(
             state = awaiting.State,
             expiresAt = token.ExpiresAt,
             draftHash = token.DraftHash,
-            document = CabinetService.ToView(document)
+            auditId = token.IssuedAuditId,
+            document = CabinetService.ToView(document),
+            notice = "Черновик платежа подготовлен. Платёж будет отправлен только после явного подтверждения пользователем."
         }, meta);
     }
 }
@@ -65,7 +79,7 @@ public sealed class ConfirmGetStatusTool(
 {
     public override ToolDescriptor Descriptor { get; } = new(
         "confirmations.get_status",
-        "Возвращает состояние подтверждения по токену: PENDING, SIGNED, DECLINED, EXPIRED или UNKNOWN.",
+        "Возвращает состояние подтверждения по токену: PENDING, SIGNED, DECLINED, EXPIRED, CANCELLED, FAILED или UNKNOWN, а также кто и когда принял решение.",
         Schemas.Parse("""
         {
           "type": "object",
@@ -96,20 +110,32 @@ public sealed class ConfirmGetStatusTool(
             tokenId,
             status,
             draftId = token.DraftId,
-            expiresAt = token.ExpiresAt
+            expiresAt = token.ExpiresAt,
+            issuedAt = token.IssuedAt,
+            decision = token.Decision,
+            decidedAt = token.DecidedAt,
+            documentId = token.DocumentId,
+            requestAuditId = token.IssuedAuditId,
+            decisionAuditId = token.DecisionAuditId
         }, meta));
     }
 
     private string StatusOf(ConfirmationToken token, DraftSnapshot? draft)
     {
-        if (draft?.State is "SIGNED" or "EXECUTED")
+        if (draft?.State is "SIGNED" or "EXECUTED" || token.Outcome == "SIGNED")
             return "SIGNED";
 
-        if (draft?.State is "DECLINED")
+        if (draft?.State is "DECLINED" || token.Outcome == "DECLINED")
             return "DECLINED";
 
-        if (clock.GetUtcNow() >= token.ExpiresAt)
+        if (token.Outcome == "EXPIRED" || (!token.Used && clock.GetUtcNow() >= token.ExpiresAt))
             return "EXPIRED";
+
+        if (token.Outcome is "HASH_MISMATCH" or "SUPERSEDED")
+            return "CANCELLED";
+
+        if (token.Outcome == "FAILED")
+            return "FAILED";
 
         if (draft?.State is "AWAIT_RECONCILE" or "FAILED" or "CANCELLED" or null)
             return "UNKNOWN";

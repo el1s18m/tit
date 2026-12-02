@@ -207,6 +207,19 @@ public sealed class ReportsForecastTool(IBankApiClient bank) : ToolBase
             historyAvg = historyAvg.ToString("0.00", CultureInfo.InvariantCulture),
             projected = projected.ToString("0.00", CultureInfo.InvariantCulture),
             months,
+            historyMonths = HistoryMonths,
+            documentsCount = documents.Count,
+            outflowTotal = total.ToString("0.00", CultureInfo.InvariantCulture),
+            formula = $"{current.ToString("0.00", CultureInfo.InvariantCulture)} − {historyAvg.ToString("0.00", CultureInfo.InvariantCulture)} × {months} = {projected.ToString("0.00", CultureInfo.InvariantCulture)}",
+            gaps = new[]
+            {
+                "Поступления на счёт не учтены: в API банка нет выписки по зачислениям.",
+                "Будущие (запланированные) списания неизвестны: в API нет календаря платежей.",
+                documents.Count == 0
+                    ? "Платёжных документов в истории нет — средний отток принят равным нулю."
+                    : null
+            }.Where(g => g is not null).ToArray(),
+            basis = $"Средний отток посчитан по {documents.Count} платёжным документам клиента на сумму {total.ToString("0.00", CultureInfo.InvariantCulture)}.",
             assumptions = new[]
             {
                 $"Средний отток = сумма платежей за последние {HistoryMonths} месяца / {HistoryMonths}.",

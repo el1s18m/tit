@@ -254,7 +254,32 @@ dialog{inline-size:min(475px,calc(100% - 24px));max-inline-size:calc(100% - 24px
 .message .dialog-actions{display:flex;gap:6px;flex-wrap:wrap}
 .message .dialog-actions .primary,.message .dialog-actions .secondary{min-height:32px;padding:5px 11px;font-size:.8rem;border-radius:8px}
 .message .decided{margin:9px 0 0;color:var(--accent-ink);font-weight:700}
-.message.trace{background:var(--accent-softer);max-width:100%}
-.message .trace{margin:8px 0 0;padding-left:20px;display:grid;gap:4px;font-family:ui-monospace,monospace;font-size:.74rem;line-height:1.45}
+.message.explain{background:var(--accent-softer);max-width:100%}
+.explain-card{display:grid;gap:8px;font-size:.8rem;line-height:1.45;max-width:100%}
+.message .explain-card>b{color:var(--accent-ink);font-size:.9rem}
+.explain-card section{display:grid;gap:4px}
+.explain-card h4{margin:2px 0 0;font-size:.76rem;text-transform:uppercase;letter-spacing:.03em;color:var(--accent-ink)}
+.explain-card p{margin:0}
+.explain-card ul,.explain-card ol{margin:0;padding-left:18px;display:grid;gap:4px}
+.explain-card small{display:block;color:#5b6472;font-size:.7rem}
+.explain-request{color:#5b6472}
+.explain-summary{font-weight:600}
+.explain-steps{list-style:none;padding-left:0!important}
+.explain-steps li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:6px}
+.step-icon{font-weight:700;text-align:center}
+.step-ok .step-icon,.step-confirmation .step-icon{color:#1f7a55}
+.step-error .step-icon,.step-refused .step-icon{color:#a1272b}
+.step-empty .step-icon,.step-clarification .step-icon{color:#a05c00}
+.explain-calc li{font-family:ui-monospace,monospace;font-size:.74rem}
+.explain-card .warning{color:#a05c00}
+.explain-gaps li{display:grid;gap:2px}
+.explain-gaps .impact,.explain-gaps .suggestion{display:block;color:#3e4652}
+.explain-gaps .gap-api_error b,.explain-gaps .gap-refused b{color:#a1272b}
+.explain-confirmation{border-left:3px solid var(--accent-ink);padding-left:8px}
+.explain-confirmation.confirmation-DECLINED,.explain-confirmation.confirmation-EXPIRED,.explain-confirmation.confirmation-FAILED{border-color:#a1272b}
+.explain-basis{border-top:1px solid var(--line);padding-top:6px}
+.message .confirm-note,.message .confirm-expiry{margin:6px 0 0;font-size:.76rem;color:#3e4652}
+.message .decided small{display:block;font-weight:400;font-size:.7rem;color:#5b6472}
+.message .decided.expired{color:#a1272b}
 .chat-tools{border-top:1px solid var(--line);padding:7px 11px;display:flex;justify-content:flex-end}
 .chat-tools .secondary{min-height:30px;padding:4px 10px;font-size:.76rem}

@@ -74,7 +74,8 @@ export interface LoginResponse {
 
 export interface ConfirmResponse {
   status: string
-  documentId?: number
+  documentId?: number | string
+  auditId?: string
   error?: string
   message?: string
 }

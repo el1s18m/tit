@@ -10,3 +10,5 @@ public sealed record MessageResponse(
     string SessionId, IReadOnlyList<TurnBlock> Blocks, string State);
 
 public sealed record TraceResponse(IReadOnlyList<string> Trace);
+
+public sealed record ExplainResponse(string SessionId, Tit.Agent.Explain.Explanation Explanation);

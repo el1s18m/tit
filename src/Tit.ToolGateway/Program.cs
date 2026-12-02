@@ -7,6 +7,7 @@ using Microsoft.IdentityModel.Tokens;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Tit.ToolContracts;
+using Tit.ToolGateway.Audit;
 using Tit.ToolGateway.Auth;
 using Tit.ToolGateway.Bank;
 using Tit.ToolGateway.Cabinet;
@@ -57,7 +58,11 @@ public partial class Program
         builder.Services.AddSingleton<BankTokenService>();
         builder.Services.AddSingleton<CabinetService>();
         builder.Services.AddSingleton<DraftStore>();
+        builder.Services.AddSingleton(sp => new GatewayAudit(
+            configuration["Audit:Path"] ?? Path.Combine("logs", GatewayAudit.DefaultFileName),
+            sp.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<ConfirmationService>();
+        builder.Services.AddHostedService<ConfirmationExpiryService>();
         builder.Services.AddSingleton<IBankApiClient>(_ => new HttpBankApiClient(new HttpClient
         {
             BaseAddress = new Uri(configuration["Bank:BaseUrl"] ?? "http://localhost:5080")
@@ -119,12 +124,15 @@ public partial class Program
         var validator = services.GetRequiredService<ToolCallValidator>();
         var http = services.GetRequiredService<IHttpContextAccessor>();
         var bankTokens = services.GetRequiredService<BankTokenService>();
+        var audit = services.GetRequiredService<GatewayAudit>();
 
         var user = request.User ?? new ClaimsPrincipal(new ClaimsIdentity());
         var step = CurrentStep(services);
 
         var envelope = await InvokeAsync(
             request.Params, user, step, registry, validator, bankTokens, http.HttpContext, ct);
+
+        RecordToolCall(audit, request.Params, user, step, http.HttpContext, envelope);
 
         return new CallToolResult
         {
@@ -134,6 +142,44 @@ public partial class Program
     }
 
     private static readonly JsonSerializerOptions EnvelopeJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// One audit line per tool call: who, which tool, in which step, with which arguments,
+    /// and what came back (ok / error code). The request id matches the one the agent sees.
+    /// </summary>
+    private static void RecordToolCall(
+        GatewayAudit audit, CallToolRequestParams? parameters, ClaimsPrincipal user, string step,
+        HttpContext? http, ToolResult envelope)
+    {
+        try
+        {
+            long.TryParse(user.FindFirst("client_id")?.Value ?? user.FindFirst("sub")?.Value, out var clientId);
+            var sessionId = http?.Request.Headers["X-Session-Id"].ToString();
+            var args = parameters?.Arguments is null
+                ? null
+                : JsonSerializer.SerializeToNode(parameters.Arguments);
+            var argsText = args?.ToJsonString() ?? "{}";
+            if (argsText.Length > 1000)
+                args = JsonValue.Create(argsText[..1000] + "…");
+
+            audit.Write(envelope.Ok ? "TOOL_CALL_OK" : "TOOL_CALL_FAILED", clientId,
+                string.IsNullOrWhiteSpace(sessionId) ? "default" : sessionId, new
+                {
+                    tool = parameters?.Name,
+                    step,
+                    requestId = envelope.Meta.RequestId,
+                    args,
+                    ok = envelope.Ok,
+                    errorCode = envelope.Error?.Code,
+                    errorMessage = envelope.Error?.Message,
+                    retryable = envelope.Error?.Retryable
+                });
+        }
+        catch
+        {
+            // Auditing must never break the tool call itself.
+        }
+    }
 
     private static async Task<ToolResult> InvokeAsync(
         CallToolRequestParams parameters,

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Tit.Agent.Llm;
+using Tit.Agent.Explain;
+using Tit.Agent.Guard;
 using Tit.Agent.Prompt;
 using Tit.Agent.Sessions;
 using Tit.Agent.Tools;
@@ -18,7 +19,7 @@ public sealed record ConfirmBlock(
 
 /// <summary>
 /// A UI block. Fields are explicit instead of one untyped <c>data</c> bag, so the
-/// frontend can render text, choices, drafts, confirmations and errors without guessing.
+/// frontend can render text, choices, drafts, confirmations, errors and explanations without guessing.
 /// </summary>
 public sealed record TurnBlock(
     string Type,
@@ -27,7 +28,8 @@ public sealed record TurnBlock(
     DraftView? Draft = null,
     ConfirmBlock? Confirm = null,
     ToolError? Error = null,
-    JsonNode? Data = null);
+    JsonNode? Data = null,
+    Explanation? Explanation = null);
 
 public sealed record TurnResult(
     IReadOnlyList<TurnBlock> Blocks,
@@ -37,10 +39,15 @@ public sealed record TurnResult(
 /// <summary>
 /// The bounded agent loop (L7): the model may only propose calls from the exposed set;
 /// everything else is refused deterministically. At most <c>MaxSteps</c> tool rounds run.
+/// Every step is recorded as a <see cref="TraceStep"/> so "почему так?" is answered from
+/// what actually happened, not from the model's memory.
 /// </summary>
 public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.AuditWriter? audit = null)
 {
     public const int MaxSteps = 8;
+
+    public const string ConfirmNotice =
+        "Черновик платежа подготовлен. Проверьте реквизиты и подтвердите отправку — без вашего подтверждения платёж не будет отправлен.";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -48,25 +55,108 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
     {
         var blocks = new List<TurnBlock>();
         var trace = new List<string>();
-
-        session.Messages.Add(new ChatMessage("user", userText));
-
-        await ReconcileBeforeTurnAsync(session, blocks, trace, ct);
-
         var stoppedByLimit = false;
+
+        try
+        {
+            var previous = session.LastScenarioTurn;
+            await ReconcileBeforeTurnAsync(session, blocks, trace, previous, ct);
+
+            if (ExplainIntent.IsExplainRequest(userText))
+            {
+                AnswerWithExplanation(session, userText, blocks, trace);
+                return new TurnResult(blocks, trace, false);
+            }
+
+            var turn = new TurnTrace
+            {
+                UserText = userText,
+                ContinuesPrevious = previous is not null
+                                    && (session.State != "IDLE" || previous.Clarification is not null)
+            };
+            session.Turns.Add(turn);
+            session.Messages.Add(new ChatMessage("user", userText));
+
+            if (session.State == "IDLE" && RequestAnalyzer.Gate(userText) is { } gate)
+            {
+                AskClarification(session, turn, gate, blocks, trace);
+                return new TurnResult(blocks, trace, false);
+            }
+
+            stoppedByLimit = await RunToolRoundsAsync(session, turn, blocks, trace, ct);
+            FinishTurn(session, turn, blocks, trace);
+            return new TurnResult(blocks, trace, stoppedByLimit);
+        }
+        finally
+        {
+            session.Trace.AddRange(trace);
+        }
+    }
+
+    /// <summary>The explanation of the current scenario, after syncing any confirmation decided in the UI.</summary>
+    public async Task<Explanation> ExplainAsync(AgentSession session, CancellationToken ct)
+    {
+        var blocks = new List<TurnBlock>();
+        var trace = new List<string>();
+        await ReconcileBeforeTurnAsync(session, blocks, trace, session.LastScenarioTurn, ct);
+        session.Trace.AddRange(trace);
+
+        var explanation = ExplanationBuilder.Build(session.CurrentScenario());
+        audit?.Write("EXPLANATION_GIVEN", session.Id, session.ClientId, data: Summary(explanation));
+        return explanation;
+    }
+
+    private void AnswerWithExplanation(
+        AgentSession session, string userText, List<TurnBlock> blocks, List<string> trace)
+    {
+        var explanation = ExplanationBuilder.Build(session.CurrentScenario());
+
+        session.Turns.Add(new TurnTrace { UserText = userText, IsExplain = true, FinalAnswer = explanation.Summary });
+        session.Messages.Add(new ChatMessage("user", userText));
+        session.Messages.Add(new ChatMessage("assistant", explanation.ToText()));
+
+        blocks.Add(new TurnBlock("explain", explanation.Summary, Explanation: explanation));
+        trace.Add("EXPLANATION_GIVEN");
+        audit?.Write("EXPLANATION_GIVEN", session.Id, session.ClientId, data: Summary(explanation));
+    }
+
+    private void AskClarification(
+        AgentSession session, TurnTrace turn, Clarification clarification, List<TurnBlock> blocks, List<string> trace)
+    {
+        turn.Clarification = clarification;
+        turn.FinalAnswer = clarification.Question;
+        session.Messages.Add(new ChatMessage("assistant", clarification.Question));
+        blocks.Add(new TurnBlock("text", clarification.Question));
+        trace.Add("CLARIFICATION_ASKED");
+        audit?.Write("CLARIFICATION_ASKED", session.Id, session.ClientId,
+            data: new { missing = clarification.Missing, reason = clarification.Reason });
+    }
+
+    private async Task<bool> RunToolRoundsAsync(
+        AgentSession session, TurnTrace turn, List<TurnBlock> blocks, List<string> trace, CancellationToken ct)
+    {
         var calledTool = false;
 
         for (var round = 0; ; round++)
         {
             if (round >= MaxSteps)
             {
-                stoppedByLimit = true;
                 trace.Add("STEP_LIMIT_REACHED");
-                break;
+                AddLimitGap(turn);
+                return true;
             }
 
-            var available = await tools.ListToolsAsync(
-                session.AccessToken, session.Id, session.Step, ct);
+            IReadOnlyList<ToolDescriptor> available;
+            try
+            {
+                available = await tools.ListToolsAsync(session.AccessToken, session.Id, session.Step, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                Fail(session, turn, blocks, trace, "gateway", new ToolError("GATEWAY_UNAVAILABLE", ex.Message, true));
+                return false;
+            }
+
             var names = available.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
 
             var prompt = new PromptContext(
@@ -81,12 +171,24 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                 [new ChatMessage("system", SystemPromptBuilder.Build(prompt)), .. session.Messages],
                 available);
 
-            var response = await model.CompleteAsync(request, ct);
-
-            if (!string.IsNullOrWhiteSpace(response.Text))
+            ChatResponse response;
+            try
             {
-                blocks.Add(new TurnBlock("text", response.Text));
-                session.Messages.Add(new ChatMessage("assistant", response.Text, response.ToolCalls));
+                response = await model.CompleteAsync(request, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                Fail(session, turn, blocks, trace, "model", new ToolError("MODEL_UNAVAILABLE", ex.Message, true));
+                return false;
+            }
+
+            var text = string.IsNullOrWhiteSpace(response.Text) ? null : OutputGuard.Sanitize(response.Text);
+
+            if (text is not null)
+            {
+                blocks.Add(new TurnBlock("text", text));
+                session.Messages.Add(new ChatMessage("assistant", text, response.ToolCalls));
+                turn.FinalAnswer = text;
             }
             else if (response.ToolCalls is { Count: > 0 })
             {
@@ -94,46 +196,75 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
             }
 
             if (response.ToolCalls is not { Count: > 0 })
-                break;
+                return false;
+
+            turn.FinalAnswer = text is null ? turn.FinalAnswer : text;
 
             foreach (var call in response.ToolCalls)
             {
                 trace.Add($"TOOL_CALL_PROPOSED:{call.Name}");
-                audit?.Write("TOOL_CALL_PROPOSED", session.Id, session.ClientId, call.Name);
+                audit?.Write("TOOL_CALL_PROPOSED", session.Id, session.ClientId, call.Name,
+                    data: new { step = session.Step, args = call.Arguments });
 
                 if (!names.Contains(call.Name))
                 {
-                    trace.Add($"TOOL_NOT_ALLOWED:{call.Name}");
-                    audit?.Write("TOOL_CALL_DENIED", session.Id, session.ClientId, call.Name,
-                        "TOOL_NOT_ALLOWED");
-                    blocks.Add(new TurnBlock("error", Error: new ToolError(
+                    var refusal = new ToolError(
                         "TOOL_NOT_ALLOWED",
                         $"Инструмент «{call.Name}» недоступен. Доступны только активные инструменты.",
-                        false)));
+                        false);
+                    trace.Add($"TOOL_NOT_ALLOWED:{call.Name}");
+                    audit?.Write("TOOL_CALL_DENIED", session.Id, session.ClientId, call.Name, "TOOL_NOT_ALLOWED");
+                    blocks.Add(new TurnBlock("error", Error: refusal with
+                    {
+                        Message = $"{refusal.Message} {ErrorExplainer.Cause(refusal).Suggestion}"
+                    }));
+                    turn.Steps.Add(new TraceStep("refused", call.Name,
+                        $"Модель предложила «{call.Name}»",
+                        "отклонено защитной политикой: инструмент не активен на этом шаге",
+                        "refused", null, [], [], [],
+                        [ErrorExplainer.Gap(call.Name, refusal)]));
                     session.Messages.Add(new ChatMessage("tool",
-                        Guard.UntrustedContent.Wrap("tool-error",
+                        UntrustedContent.Wrap("tool-error",
                             JsonSerializer.Serialize(ToolResult.FailResult(
                                 "TOOL_NOT_ALLOWED",
                                 $"Инструмент «{call.Name}» отсутствует в активном наборе.",
                                 false,
                                 ToolMeta.Create(Guid.NewGuid().ToString("N"))))),
                         ToolCallId: call.Id, Name: call.Name));
-                    return new TurnResult(blocks, trace, false);
+                    return false;
                 }
 
                 calledTool = true;
-                var result = await tools.CallAsync(
-                    call.Name, call.Arguments, session.AccessToken, session.Id, session.Step, ct);
-                trace.Add(result.Ok ? $"TOOL_CALL_ALLOWED:{call.Name}" : $"TOOL_CALL_DENIED:{call.Name}:{result.Error?.Code}");
+                ToolResult result;
+                try
+                {
+                    result = await tools.CallAsync(
+                        call.Name, call.Arguments, session.AccessToken, session.Id, session.Step, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    result = ToolResult.FailResult("GATEWAY_UNAVAILABLE",
+                        $"Gateway недоступен: {ex.Message}", true, ToolMeta.Create("agent"));
+                }
+
+                trace.Add(result.Ok
+                    ? $"TOOL_CALL_ALLOWED:{call.Name}"
+                    : $"TOOL_CALL_DENIED:{call.Name}:{result.Error?.Code}");
                 audit?.Write(result.Ok ? "TOOL_CALL_ALLOWED" : "TOOL_CALL_DENIED",
-                    session.Id, session.ClientId, call.Name, result.Error?.Code);
+                    session.Id, session.ClientId, call.Name, result.Error?.Code,
+                    data: new { requestId = result.Meta?.RequestId, error = result.Error?.Message });
+
+                turn.Steps.Add(ResultInterpreter.Interpret(call.Name, call.Arguments, result));
 
                 if (!result.Ok)
                 {
-                    blocks.Add(new TurnBlock("error", Error: result.Error ?? new ToolError(
-                        "BANK_ERROR", $"Не удалось выполнить {call.Name}.", false)));
+                    var error = result.Error ?? new ToolError("BANK_ERROR", $"Не удалось выполнить {call.Name}.", false);
+                    blocks.Add(new TurnBlock("error", Error: error with
+                    {
+                        Message = ErrorExplainer.UserMessage(call.Name, error)
+                    }));
                     session.Messages.Add(new ChatMessage("tool",
-                        Guard.UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result)),
+                        UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result)),
                         ToolCallId: call.Id, Name: call.Name));
                     continue;
                 }
@@ -142,27 +273,69 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                 AddResultBlocks(call.Name, result, blocks);
 
                 session.Messages.Add(new ChatMessage("tool",
-                    Guard.UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result)),
+                    UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result)),
                     ToolCallId: call.Id, Name: call.Name));
             }
 
             if (calledTool && round + 1 >= MaxSteps)
             {
-                stoppedByLimit = true;
                 trace.Add("STEP_LIMIT_REACHED");
+                AddLimitGap(turn);
+                return true;
             }
         }
-
-        session.Trace.AddRange(trace);
-        return new TurnResult(blocks, trace, stoppedByLimit);
     }
+
+    /// <summary>A question at the end of a turn is a clarification; record why it was needed.</summary>
+    private void FinishTurn(AgentSession session, TurnTrace turn, List<TurnBlock> blocks, List<string> trace)
+    {
+        var lastText = blocks.LastOrDefault(b => b.Type == "text")?.Text;
+        var endsWithQuestion = lastText is not null && lastText.TrimEnd().EndsWith('?');
+        var waitsForConfirmation = session.State is "AWAIT_CONFIRM" or "AWAIT_RECONCILE";
+
+        if (!endsWithQuestion || waitsForConfirmation || turn.Clarification is not null)
+            return;
+
+        var clarification = RequestAnalyzer.Explain(
+            turn.UserText, lastText!, turn.Steps.SelectMany(s => s.Gaps).ToArray());
+        turn.Clarification = clarification;
+        trace.Add("CLARIFICATION_ASKED");
+        audit?.Write("CLARIFICATION_ASKED", session.Id, session.ClientId,
+            data: new { missing = clarification.Missing, reason = clarification.Reason });
+    }
+
+    private void Fail(
+        AgentSession session, TurnTrace turn, List<TurnBlock> blocks, List<string> trace, string what, ToolError error)
+    {
+        var shown = error with { Message = ErrorExplainer.UserMessage(what, error) };
+        blocks.Add(new TurnBlock("error", Error: shown));
+        turn.Steps.Add(new TraceStep("failure", null,
+            what == "model" ? "Разбор запроса языковой моделью" : "Обращение к сервису доступа к банку",
+            $"ошибка: {ErrorExplainer.Cause(error).Cause}",
+            "error", null, [], [], [],
+            [ErrorExplainer.Gap(what, error)]));
+        turn.FinalAnswer ??= shown.Message;
+        trace.Add($"{error.Code}");
+        audit?.Write(error.Code, session.Id, session.ClientId, what, error.Message);
+    }
+
+    private static void AddLimitGap(TurnTrace turn) =>
+        turn.Steps.Add(new TraceStep("failure", null,
+            "Остановился по лимиту шагов",
+            $"выполнено {MaxSteps} раундов вызовов",
+            "error", null, [], [], [],
+            [new ExplanationGap("limit",
+                $"Достигнут лимит в {MaxSteps} шагов на один запрос.",
+                "Цепочка могла остаться незавершённой; выводы сделаны только по уже полученным данным.",
+                "Разбейте запрос на более простые части.")]));
 
     /// <summary>
     /// If the previous turn ended in confirmation, check its outcome before asking the
-    /// model. This is how the UI's direct confirm call gets back into the dialog.
+    /// model. This is how the UI's direct confirm call gets back into the dialog — and
+    /// into the explanation of the scenario it belongs to.
     /// </summary>
     private async Task ReconcileBeforeTurnAsync(
-        AgentSession session, List<TurnBlock> blocks, List<string> trace, CancellationToken ct)
+        AgentSession session, List<TurnBlock> blocks, List<string> trace, TurnTrace? owner, CancellationToken ct)
     {
         if (session.ActiveTokenId is null
             || session.State is not ("AWAIT_CONFIRM" or "AWAIT_RECONCILE"))
@@ -171,14 +344,30 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
         }
 
         var args = JsonSerializer.SerializeToElement(new { tokenId = session.ActiveTokenId });
-        var result = await tools.CallAsync(
-            "confirmations.get_status", args, session.AccessToken, session.Id, session.Step, ct);
+        ToolResult result;
+        try
+        {
+            result = await tools.CallAsync(
+                "confirmations.get_status", args, session.AccessToken, session.Id, session.Step, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            trace.Add("CONFIRM_STATUS:UNAVAILABLE");
+            blocks.Add(new TurnBlock("text",
+                "Не удалось проверить статус подтверждения: сервис доступа к банку недоступен. Без вашего решения платёж не отправляется."));
+            return;
+        }
 
         var status = result.Ok
             ? result.Data?["status"]?.GetValue<string>()
             : result.Error?.Code;
 
         trace.Add($"CONFIRM_STATUS:{status ?? "UNKNOWN"}");
+        audit?.Write("CONFIRMATION_STATUS", session.Id, session.ClientId, "confirmations.get_status", status,
+            data: new { tokenId = session.ActiveTokenId, decisionAuditId = result.Data?["decisionAuditId"]?.ToString() });
+
+        if (status != "PENDING")
+            owner?.Steps.Add(ResultInterpreter.Interpret("confirmations.get_status", args, result));
 
         switch (status)
         {
@@ -195,6 +384,16 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
             case "EXPIRED":
                 blocks.Add(new TurnBlock("text",
                     "Срок подтверждения истёк. Запросите подтверждение заново."));
+                SetIdle(session);
+                break;
+            case "CANCELLED":
+                blocks.Add(new TurnBlock("text",
+                    "Запрос подтверждения отозван — платёж не отправлен. Если нужно, подготовлю черновик заново."));
+                SetIdle(session);
+                break;
+            case "FAILED":
+                blocks.Add(new TurnBlock("text",
+                    "Банк отказал в подписи — платёж не исполнен. Подробности — по кнопке «Почему так?»."));
                 SetIdle(session);
                 break;
             case "PENDING":
@@ -252,6 +451,8 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
             case "SIGNED":
             case "DECLINED":
             case "EXPIRED":
+            case "CANCELLED":
+            case "FAILED":
                 trace.Add($"CONFIRM_STATUS:{status}");
                 SetIdle(session);
                 break;
@@ -293,6 +494,7 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
 
             if (document is not null)
             {
+                blocks.Add(new TurnBlock("text", ConfirmNotice));
                 blocks.Add(new TurnBlock("draft",
                     Draft: new DraftView(draftId, state, document)));
                 blocks.Add(new TurnBlock("confirm",
@@ -318,4 +520,13 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
 
         blocks.Add(new TurnBlock("data", Data: result.Data.DeepClone()));
     }
+
+    private static object Summary(Explanation e) => new
+    {
+        steps = e.Steps.Count,
+        facts = e.Facts.Count,
+        assumptions = e.Assumptions.Count,
+        gaps = e.Gaps.Select(g => g.Kind).ToArray(),
+        confirmation = e.Confirmation?.Status
+    };
 }

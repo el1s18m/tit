@@ -64,11 +64,13 @@ export async function request<T>(
   const body = text ? safeJson(text) : null
 
   if (!response.ok) {
+    // Errors come either as { error: "text" } or as { status, error: { code, message } }.
+    const nested = body?.error && typeof body.error === 'object' ? body.error : null
     throw new ApiError(
       response.status,
-      body?.message ?? body?.error ?? `Запрос не выполнен (${response.status})`,
-      body?.error,
-      body?.retryable ?? response.status >= 500,
+      body?.message ?? nested?.message ?? (typeof body?.error === 'string' ? body.error : null) ?? `Запрос не выполнен (${response.status})`,
+      nested?.code ?? body?.status ?? (typeof body?.error === 'string' ? body.error : undefined),
+      nested?.retryable ?? body?.retryable ?? response.status >= 500,
     )
   }
 
