@@ -78,6 +78,61 @@ internal sealed class CallsToolModel(string toolName) : IChatModel
 
 public sealed class ToolLoopTests
 {
+    [Fact]
+    public void Prompt_forbids_internal_names_in_answers()
+    {
+        var prompt = SystemPromptBuilder.Build(Ctx());
+        Assert.Contains("Не называй инструменты", prompt);
+        Assert.Contains("коды ошибок", prompt);
+    }
+
+    [Fact]
+    public void Prompt_explains_what_an_empty_result_means()
+    {
+        var prompt = SystemPromptBuilder.Build(Ctx());
+        Assert.Contains("ничего не нашлось", prompt);
+        Assert.Contains("Не утверждай, что операций не было", prompt);
+    }
+
+    [Fact]
+    public void Prompt_states_today()
+    {
+        var prompt = SystemPromptBuilder.Build(Ctx());
+        Assert.Matches(@"Сегодня: \d{2}\.\d{2}\.\d{4}", prompt);
+    }
+
+    [Fact]
+    public async Task Tool_failure_ends_the_turn_without_model_paraphrase()
+    {
+        var model = new ScriptModel(ScriptModel.Call("documents.search", new { }), ScriptModel.Say("Повтор ошибки"));
+        var client = new ScriptedToolClient(_ => ToolResult.FailResult(
+            "BANK_ERROR", "read-only amount", false, ToolMeta.Create("test")));
+        var result = await Loop(model, client).RunAsync(S, "покажи платежи", default);
+        Assert.Equal(1, model.Calls);
+        var block = Assert.Single(result.Blocks);
+        Assert.Equal("error", block.Type);
+        Assert.DoesNotContain("amount", block.Error!.Message);
+    }
+
+    [Fact]
+    public async Task Failed_batch_drops_unexecuted_calls_and_premature_answer()
+    {
+        var search = ScriptModel.Call("documents.search", new { }).ToolCalls!.Single();
+        var skipped = search with { Id = "next" };
+        var model = new ScriptModel(new ChatResponse("Готово", [search, skipped]));
+        var client = new ScriptedToolClient(_ => ToolResult.FailResult(
+            "INVALID_ARGUMENTS", "$.limit", false, ToolMeta.Create("test")));
+        var session = S;
+
+        var result = await Loop(model, client).RunAsync(session, "найди документы", default);
+
+        Assert.Equal("error", Assert.Single(result.Blocks).Type);
+        Assert.Single(client.Calls);
+        var proposal = Assert.Single(session.Messages, m => m.ToolCalls is { Count: > 0 });
+        Assert.Equal(search.Id, Assert.Single(proposal.ToolCalls!).Id);
+        Assert.Equal(string.Empty, proposal.Content);
+    }
+
     private static PromptContext Ctx(string step = "IDLE") => new(
         2000000020, step, "IDLE", new Dictionary<string, string?>(), TestCatalog.Tools);
 

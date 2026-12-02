@@ -169,7 +169,7 @@ public sealed class ExplainTests
         var gap = Assert.Single(why.Gaps);
         Assert.Equal("api_error", gap.Kind);
         Assert.Contains("получить список платёжных документов", gap.What);
-        Assert.Contains("BANK_ERROR", gap.What);
+        Assert.DoesNotContain("BANK_ERROR", gap.What);
         Assert.Contains("не могу назвать платежи", gap.Impact);
         Assert.NotNull(gap.Suggestion);
         Assert.Empty(why.Facts);

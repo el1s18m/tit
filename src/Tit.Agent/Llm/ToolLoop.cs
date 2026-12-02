@@ -198,7 +198,9 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
 
             var text = string.IsNullOrWhiteSpace(response.Text) ? null : OutputGuard.Sanitize(response.Text);
 
-            if (text is not null)
+            var assistantIndex = session.Messages.Count;
+            var firstModelBlock = blocks.Count;
+            if (!string.IsNullOrWhiteSpace(text))
             {
                 blocks.Add(new TurnBlock("text", text));
                 if (response.Choices is { Count: > 0 } choices)
@@ -211,6 +213,7 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                 session.Messages.Add(new ChatMessage("assistant", string.Empty, response.ToolCalls));
             }
 
+            int modelBlockCount = blocks.Count - firstModelBlock;
             if (response.ToolCalls is not { Count: > 0 })
                 return false;
 
@@ -232,10 +235,10 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                     audit?.Write("TOOL_CALL_DENIED", session.Id, session.ClientId, call.Name, "TOOL_NOT_ALLOWED");
                     blocks.Add(new TurnBlock("error", Error: refusal with
                     {
-                        Message = $"{refusal.Message} {ErrorPresenter.Describe(null, refusal).Suggestion}"
+                        Message = ErrorPresenter.Message(call.Name, refusal)
                     }));
                     turn.Steps.Add(new TraceStep("refused", call.Name,
-                        $"Модель предложила «{call.Name}»",
+                        $"Запрошено действие: {ErrorPresenter.Purpose(call.Name)}",
                         "отклонено защитной политикой: инструмент не активен на этом шаге",
                         "refused", null, [], [], [],
                         [ErrorPresenter.Gap(call.Name, refusal)]));
@@ -248,6 +251,7 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                                 ToolMeta.Create(Guid.NewGuid().ToString("N"))))),
                         ToolCallId: call.Id, Name: call.Name,
                         Result: ToolResult.FailResult("TOOL_NOT_ALLOWED", $"Инструмент «{call.Name}» отсутствует в активном наборе.", false, ToolMeta.Create("agent"))));
+                    FinishFailedCall();
                     return false;
                 }
 
@@ -283,7 +287,8 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                     session.Messages.Add(new ChatMessage("tool",
                         UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result, ToolMessageJson)),
                         ToolCallId: call.Id, Name: call.Name, Result: result));
-                    continue;
+                    FinishFailedCall();
+                    return false;
                 }
 
                 if (result.Meta?.Retries is { Count: > 0 } retries)
@@ -299,6 +304,18 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                 session.Messages.Add(new ChatMessage("tool",
                     UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result, ToolMessageJson)),
                     ToolCallId: call.Id, Name: call.Name, Result: result));
+            }
+
+            // The chat API requires a result for every proposed call in history.
+            // Keep only the calls processed before the turn stopped.
+            void FinishFailedCall()
+            {
+                blocks.RemoveRange(firstModelBlock, modelBlockCount);
+                var assistant = session.Messages[assistantIndex];
+                int processed = session.Messages.Count - assistantIndex - 1;
+                session.Messages[assistantIndex] = assistant with { Content = string.Empty, ToolCalls = response.ToolCalls.Take(processed).ToArray() };
+                turn.FinalAnswer = blocks[^1].Error!.Message;
+                session.Messages.Add(new ChatMessage("assistant", turn.FinalAnswer));
             }
 
             if (calledTool && round + 1 >= MaxSteps)

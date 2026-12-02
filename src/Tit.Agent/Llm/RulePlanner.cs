@@ -96,9 +96,8 @@ public sealed partial class RulePlanner(TimeProvider? clock = null) : IChatModel
         var paid = Documents(search).Where(d => d.StatusId is 17041 or 17020).ToList();
         if (paid.Count == 0)
         {
-            return Say(q.Period is not null
-                ? $"Исполненных платежей по {who} {period} в банке нет. Могу поискать за другой период — назовите его."
-                : $"Исполненных платежей по {who} в банке нет.");
+            return Say($"По выбранным условиям ({who}, {period}) исполненных платежей не нашлось. " +
+                       "Могу расширить период или поискать по другим условиям.");
         }
 
         var listed = paid.Take(15).ToList();
