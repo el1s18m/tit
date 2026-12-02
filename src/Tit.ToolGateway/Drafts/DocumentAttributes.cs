@@ -9,6 +9,8 @@ namespace Tit.ToolGateway.Drafts;
 /// </summary>
 public static class DocumentAttributes
 {
+    internal const string InvalidAmountMessage = "Сумма должна быть положительным числом.";
+
     public const string Amount = "COMMON_COLUMNS_AMOUNT";
     public const string Purpose = "PAYMENT_PURPOSE";
     public const string Recipient = "COMMON_COLUMNS_CONTRAGENT";
@@ -41,10 +43,14 @@ public static class DocumentAttributes
             ["назначение"] = Purpose,
             ["recipient"] = Recipient,
             ["counterparty"] = Recipient,
+            ["counterpartyName"] = Recipient,
             ["payee"] = Recipient,
             ["получатель"] = Recipient,
             ["unp"] = "COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER",
+            ["counterpartyUnp"] = "COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER",
             ["recipientUnp"] = "COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER",
+            ["creditAccount"] = "COMMON_COLUMNS_CONTRAGENT_ACCOUNT",
+            ["counterpartyAccount"] = "COMMON_COLUMNS_CONTRAGENT_ACCOUNT",
             ["recipientAccount"] = "COMMON_COLUMNS_CONTRAGENT_ACCOUNT",
             ["payeeAccount"] = "COMMON_COLUMNS_CONTRAGENT_ACCOUNT",
             ["toAccount"] = "COMMON_COLUMNS_CONTRAGENT_ACCOUNT",
@@ -65,6 +71,12 @@ public static class DocumentAttributes
             ["urgency"] = "PAYMENT_URGENCY",
             ["chargesType"] = "CHARGES_TYPE"
         };
+
+    internal static bool IsAmount(string key)
+    {
+        key = key.Trim();
+        return key == Amount || Aliases.GetValueOrDefault(key) == Amount;
+    }
 
     public static bool TryNormalize(
         IReadOnlyDictionary<string, string?> input,
@@ -112,7 +124,7 @@ public static class DocumentAttributes
             if (!decimal.TryParse(amountText, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount)
                 || amount <= 0)
             {
-                error = "Сумма должна быть положительным числом.";
+                error = InvalidAmountMessage;
                 normalized = [];
                 return false;
             }

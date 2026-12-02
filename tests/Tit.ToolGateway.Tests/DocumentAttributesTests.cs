@@ -90,6 +90,23 @@ public sealed class DocumentAttributesTests
         Assert.Equal("ООО Гамма", fake.LastPatch["COMMON_COLUMNS_CONTRAGENT"]);
     }
 
+    [Theory]
+    [InlineData("""{"attributes":{"amount":"-5"}}""", "INVALID_AMOUNT")]
+    [InlineData("""{"attributes":{"amount":1e100}}""", "INVALID_AMOUNT")]
+    [InlineData("""{"attributes":{"amount":{"value":500}}}""", "INVALID_ARGUMENTS")]
+    [InlineData("""{"attributes":{"amount":500,"recipientAccount":123}}""", "INVALID_ARGUMENTS")]
+    public async Task Save_tool_rejects_malformed_values_before_the_bank(string args, string errorCode)
+    {
+        var fake = new FakeBankApiClient();
+        var tool = new Tit.ToolGateway.Tools.DocumentsSaveTool(fake, new DraftStore());
+
+        var result = await tool.InvokeAsync(FakeBankApiClient.Context(), FakeBankApiClient.Json(args), default);
+
+        Assert.False(result.Ok);
+        Assert.Equal(errorCode, result.Error!.Code);
+        Assert.Null(fake.LastPatch);
+    }
+
     [Fact]
     public async Task Save_tool_rejects_unknown_attribute_before_the_bank()
     {
