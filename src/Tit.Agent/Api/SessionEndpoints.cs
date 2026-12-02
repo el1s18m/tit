@@ -1,5 +1,5 @@
 using System.Security.Claims;
-using Tit.Agent.Api;
+using Tit.Agent.Explain;
 using Tit.Agent.Llm;
 using Tit.Agent.Sessions;
 
@@ -55,7 +55,19 @@ public static class SessionEndpoints
             .Replace("Bearer ", "", StringComparison.Ordinal);
 
         var result = await loop.RunAsync(session, request.Text, ct);
-        return Results.Ok(new MessageResponse(session.Id, result.Blocks, session.State));
+        var blocks = http.Request.Query["view"] == "customer" ? CustomerBlocks(result.Blocks) : result.Blocks;
+        return Results.Ok(new MessageResponse(session.Id, blocks, session.State));
+    }
+
+    public static IReadOnlyList<TurnBlock> CustomerBlocks(IReadOnlyList<TurnBlock> blocks)
+    {
+        var confirmations = blocks.Where(b => b.Confirm is not null).ToArray();
+        if (confirmations.Length > 0)
+            return confirmations;
+
+        return blocks.Select(block => block.Explanation is { } detail
+            ? block with { Text = null, Explanation = CustomerExplanation.From(detail) }
+            : block).ToArray();
     }
 
     private static IResult TraceAsync(
@@ -92,6 +104,8 @@ public static class SessionEndpoints
             .Replace("Bearer ", "", StringComparison.Ordinal);
 
         var explanation = await loop.ExplainAsync(session, ct);
+        if (http.Request.Query["view"] == "customer")
+            explanation = CustomerExplanation.From(explanation);
         return Results.Ok(new ExplainResponse(session.Id, explanation));
     }
 

@@ -4,7 +4,14 @@ namespace Tit.Agent.Explain;
 
 /// <summary>One step of the scenario as the user should see it: what I did and what came back.</summary>
 /// <param name="Status">ok | empty | error | clarification | confirmation | refused</param>
-public sealed record ExplanationStep(int Number, string Action, string Result, string Status, string? Source);
+public sealed record ExplanationStep(int Number, string Action, string Result, string Status, string? Source)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Operation { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? CustomerResult { get; init; }
+}
 
 /// <summary>A fact taken from the bank API, with the call it came from.</summary>
 public sealed record ExplanationFact(string Text, string Source);

@@ -127,7 +127,7 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
 
         session.Turns.Add(new TurnTrace { UserText = userText, IsExplain = true, FinalAnswer = explanation.Summary });
         session.Messages.Add(new ChatMessage("user", userText));
-        session.Messages.Add(new ChatMessage("assistant", explanation.ToText()));
+        session.Messages.Add(new ChatMessage("assistant", CustomerExplanation.From(explanation).Summary));
 
         blocks.Add(new TurnBlock("explain", explanation.Summary, Explanation: explanation));
         trace.Add("EXPLANATION_GIVEN");

@@ -107,7 +107,7 @@ export const createSession = () =>
 
 export const sendMessage = (sessionId: string, text: string) =>
   agentRequest<MessageResponse>(
-    `/api/agent/v1/sessions/${encodeURIComponent(sessionId)}/messages`,
+    `/api/agent/v1/sessions/${encodeURIComponent(sessionId)}/messages?view=customer`,
     { method: 'POST', body: JSON.stringify({ text }) },
   )
 
@@ -120,7 +120,7 @@ export interface ExplainResponse {
 }
 
 export const explain = (sessionId: string) =>
-  agentRequest<ExplainResponse>(`/api/agent/v1/sessions/${encodeURIComponent(sessionId)}/explain`)
+  agentRequest<ExplainResponse>(`/api/agent/v1/sessions/${encodeURIComponent(sessionId)}/explain?view=customer`)
 
 export interface KnowledgeReply {
   text: string

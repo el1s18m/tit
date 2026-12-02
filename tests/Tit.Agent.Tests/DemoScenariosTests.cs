@@ -184,6 +184,25 @@ public sealed class DemoScenariosTests
     }
 
     [Fact]
+    public async Task Customer_explanation_uses_business_terms_in_chat_and_on_button()
+    {
+        using var scenario = new Scenario();
+        await Ask(scenario, "какой у меня баланс?");
+        using var client = scenario.Client();
+        const string session = "/api/agent/v1/sessions/demo";
+        var button = await client.GetStringAsync(session + "/explain?view=customer");
+        var chat = await client.PostAsJsonAsync(session + "/messages?view=customer", new { text = "почему так?" });
+        chat.EnsureSuccessStatusCode();
+        foreach (var response in new[] { button, await chat.Content.ReadAsStringAsync() })
+        {
+            Assert.Contains("Остаток на счёте", response);
+            Assert.Contains("950,00 BYN", response);
+            Assert.DoesNotContain("accounts.get_balance", response);
+            Assert.DoesNotContain("API", response);
+        }
+    }
+
+    [Fact]
     public async Task Bank_500_is_reported_as_error_not_success()
     {
         using var scenario = new Scenario();
