@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "p9MfnXh7GGI=",
+  "dgSpecHash": "4jhBlH9yPCI=",
   "success": true,
-  "projectFilePath": "C:\\Users\\el1s18m\\.local\\share\\opencode\\worktree\\1b330e\\frontend-gateway-integration\\src\\Tit.BankMock\\Tit.BankMock.csproj",
+  "projectFilePath": "C:\\Users\\el1s18m\\Desktop\\tit\\src\\Tit.BankMock\\Tit.BankMock.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\el1s18m\\.nuget\\packages\\microsoft.aspnetcore.authentication.jwtbearer\\10.0.11\\microsoft.aspnetcore.authentication.jwtbearer.10.0.11.nupkg.sha512",
     "C:\\Users\\el1s18m\\.nuget\\packages\\microsoft.bcl.cryptography\\10.0.2\\microsoft.bcl.cryptography.10.0.2.nupkg.sha512",
