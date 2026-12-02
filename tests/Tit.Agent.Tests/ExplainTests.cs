@@ -381,4 +381,12 @@ public sealed class ExplainTests
     [InlineData("покажи баланс", false)]
     public void Payment_gate_only_fires_without_amount_and_recipient(string text, bool gated) =>
         Assert.Equal(gated, RequestAnalyzer.Gate(text) is not null);
+
+    [Fact]
+    public void Describe_filters_names_the_resolved_period()
+    {
+        using var json = System.Text.Json.JsonDocument.Parse("""{"period":{"month":11,"year":2026}}""");
+        var text = Tit.Agent.Explain.ResultInterpreter.DescribeFilters(json.RootElement);
+        Assert.Contains("ноябрь 2026", text);
+    }
 }

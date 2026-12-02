@@ -111,6 +111,24 @@ public sealed class ReadToolsTests
     }
 
     [Fact]
+    public async Task SearchDocuments_reports_period_and_truncation()
+    {
+        _fake.Documents.Add(FakeBankApiClient.Document(1, "100.00"));
+        _fake.Documents.Add(FakeBankApiClient.Document(2, "200.00"));
+
+        var tool = new DocumentSearchTool(new CabinetService(_fake),
+            new FixedClock(new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero)));
+
+        var result = await tool.InvokeAsync(_ctx.Create(),
+            FakeBankApiClient.Json("""{"period":{"month":11},"limit":1}"""), default);
+
+        Assert.True(result.Ok);
+        Assert.Equal("ноябрь 2026", result.Data!["period"]!["label"]!.GetValue<string>());
+        Assert.True(result.Data["truncated"]!.GetValue<bool>());
+        Assert.Equal(1, result.Data["count"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task GetBalance_returns_balance()
     {
         const string account = "BY86AKBB10140000000000000000";

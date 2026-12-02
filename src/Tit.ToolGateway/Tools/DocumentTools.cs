@@ -71,16 +71,24 @@ public sealed class DocumentSearchTool(CabinetService cabinet, TimeProvider? clo
         }
 
         var limit = args.TryGetProperty("limit", out var l) ? l.GetInt32() : 20;
+        var effectiveLimit = Math.Clamp(limit, 1, 100);
 
         var items = await cabinet.GetDocumentsAsync(
             ctx.ClientId,
             new DocumentQuery(
                 docType, dateFrom, dateTo, counterpartyId,
-                Math.Clamp(limit, 1, 100), statusId, isFavorite, query),
+                effectiveLimit, statusId, isFavorite, query),
             ctx.AccessToken,
             ct);
 
-        return Ok(new { items, count = items.Length }, meta);
+        return Ok(new
+        {
+            items,
+            count = items.Length,
+            truncated = items.Length >= effectiveLimit,
+            period,
+            filters = new { docType, statusId, isFavorite, query, counterpartyId }
+        }, meta);
     }
 }
 

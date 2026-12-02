@@ -15,6 +15,12 @@ public static class ResultInterpreter
     private const int MaxListedDocuments = 5;
     private static readonly TimeSpan Minsk = TimeSpan.FromHours(3);
 
+    private static readonly string[] Months =
+    [
+        "январь", "февраль", "март", "апрель", "май", "июнь",
+        "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"
+    ];
+
     public static readonly IReadOnlyDictionary<string, string> RequiredRequisites = new Dictionary<string, string>
     {
         ["COMMON_COLUMNS_DOC_DATE"] = "дата документа",
@@ -384,6 +390,15 @@ public static class ResultInterpreter
         if (Str(args, "name") is { } name) parts.Add($"название «{name}»");
         if (Str(args, "unp") is { } unp) parts.Add($"УНП {unp}");
         if (Str(args, "query") is { } q) parts.Add($"текст «{q}»");
+        if (args.TryGetProperty("period", out var period) && period.ValueKind == JsonValueKind.Object
+            && period.TryGetProperty("month", out var monthNode) && monthNode.ValueKind == JsonValueKind.Number
+            && monthNode.GetInt32() is >= 1 and <= 12)
+        {
+            var month = monthNode.GetInt32();
+            var year = period.TryGetProperty("year", out var yearNode) && yearNode.ValueKind == JsonValueKind.Number
+                ? yearNode.GetInt32() : (int?)null;
+            parts.Add($"период {Months[month - 1]}{(year is null ? "" : " " + year)}");
+        }
         var from = Str(args, "dateFrom");
         var to = Str(args, "dateTo");
         if (from is not null || to is not null) parts.Add($"период {Date(from) ?? "…"} – {Date(to) ?? "…"}");
