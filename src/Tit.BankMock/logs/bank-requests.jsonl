@@ -233,3 +233,15 @@
 {"ts":"2026-12-02T08:44:57.1023656+00:00","requestId":"7b6473f7b872404faf998740cd4a3a72","method":"GET","path":"/api/v1/accounts/BY02BPSB30121962750139330010/balance","status":200,"durationMs":1,"clientId":"2000000020"}
 {"ts":"2026-12-02T08:44:57.1064601+00:00","requestId":"67ae8b8708b2484c86f8d76b1f5d8250","method":"GET","path":"/api/v1/accounts/BY03BPSB30121692710539330020/balance","status":200,"durationMs":1,"clientId":"2000000020"}
 {"ts":"2026-12-02T08:45:16.8692418+00:00","requestId":"f3d9b21e13fc4fd5b55066f74b14c727","method":"GET","path":"/api/v1/clients/2000000020/documents","status":200,"durationMs":8,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:32:23.9196036+00:00","requestId":"e075714935d447fdb3024e3848c3ada4","method":"GET","path":"/api/v1/clients/2000000020","status":200,"durationMs":154,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:32:24.0689494+00:00","requestId":"2381742b518545e5a19cd3bada01e438","method":"GET","path":"/api/v1/clients/2000000020","status":200,"durationMs":73,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:32:24.1050145+00:00","requestId":"8aa6b7334f8b456ea2097d65ec6b9c82","method":"GET","path":"/api/v1/clients/2000000020/counterparties","status":200,"durationMs":13,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:32:24.1582714+00:00","requestId":"86a8fcc0e1ea41d4bf3aab416c2fce57","method":"GET","path":"/api/v1/clients/2000000020/documents","status":200,"durationMs":48,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:32:24.1858374+00:00","requestId":"2df8fd822ee94c8eabcc5bd93fd178b1","method":"GET","path":"/api/v1/accounts/BY02BPSB30121962750139330010/balance","status":200,"durationMs":9,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:32:24.1917671+00:00","requestId":"1aa9546f44c5441194f709354a762208","method":"GET","path":"/api/v1/accounts/BY03BPSB30121692710539330020/balance","status":200,"durationMs":0,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:33:26.9294805+00:00","requestId":"205fb642fdb1436c8af945cd11df3e41","method":"GET","path":"/api/v1/clients/2000000020","status":200,"durationMs":2,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:33:27.3488263+00:00","requestId":"9850068e724749c8863d7b22031e223b","method":"GET","path":"/api/v1/clients/2000000020","status":200,"durationMs":1,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:33:27.3533191+00:00","requestId":"0ff1fb0626f345d491f3d9d599d66d69","method":"GET","path":"/api/v1/clients/2000000020/counterparties","status":200,"durationMs":1,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:33:27.3670086+00:00","requestId":"336d7218cda24de1a02ba4163b479367","method":"GET","path":"/api/v1/clients/2000000020/documents","status":200,"durationMs":2,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:33:27.3741168+00:00","requestId":"6853536e83c44a1ebbeb6a5823069a86","method":"GET","path":"/api/v1/accounts/BY02BPSB30121962750139330010/balance","status":200,"durationMs":0,"clientId":"2000000020"}
+{"ts":"2026-12-02T11:33:27.380858+00:00","requestId":"d233f7f33811425eabea6a277fd59d8d","method":"GET","path":"/api/v1/accounts/BY03BPSB30121692710539330020/balance","status":200,"durationMs":0,"clientId":"2000000020"}
