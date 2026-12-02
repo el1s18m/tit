@@ -6,8 +6,10 @@ using Tit.ToolGateway.Cabinet;
 namespace Tit.ToolGateway.Tools;
 
 /// <summary>Searches payment documents. The result uses the same DocumentView as the cabinet.</summary>
-public sealed class DocumentSearchTool(CabinetService cabinet) : ToolBase
+public sealed class DocumentSearchTool(CabinetService cabinet, TimeProvider? clock = null) : ToolBase
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     public override ToolDescriptor Descriptor { get; } = new(
         "documents.search",
         "Ищет документы клиента по типу, периоду, статусу, избранному и тексту. Возвращает те же view-модели, что кабинет.",
@@ -21,6 +23,15 @@ public sealed class DocumentSearchTool(CabinetService cabinet) : ToolBase
             "query": { "type": "string", "minLength": 1, "maxLength": 128 },
             "dateFrom": { "type": "string", "minLength": 10, "maxLength": 10 },
             "dateTo": { "type": "string", "minLength": 10, "maxLength": 10 },
+            "period": {
+              "type": "object",
+              "properties": {
+                "month": { "type": "integer", "minimum": 1, "maximum": 12 },
+                "year": { "type": "integer", "minimum": 2000, "maximum": 2100 }
+              },
+              "required": ["month"],
+              "additionalProperties": false
+            },
             "counterpartyId": { "type": "string", "minLength": 1, "maxLength": 64 },
             "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
           },
@@ -41,6 +52,24 @@ public sealed class DocumentSearchTool(CabinetService cabinet) : ToolBase
         var dateFrom = args.TryGetProperty("dateFrom", out var from) ? from.GetString() : null;
         var dateTo = args.TryGetProperty("dateTo", out var to) ? to.GetString() : null;
         var counterpartyId = args.TryGetProperty("counterpartyId", out var c) ? c.GetString() : null;
+
+        ResolvedPeriod? period = null;
+        if (args.TryGetProperty("period", out var periodArg))
+        {
+            if (dateFrom is not null || dateTo is not null)
+                return Fail("INVALID_ARGUMENTS",
+                    "Укажите либо period, либо dateFrom/dateTo, но не оба.", false, meta);
+
+            var today = DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
+            var year = periodArg.TryGetProperty("year", out var y) ? y.GetInt32() : (int?)null;
+            if (!PeriodResolver.TryResolveMonth(periodArg.GetProperty("month").GetInt32(), year, today,
+                    out period, out var periodError))
+                return Fail("INVALID_ARGUMENTS", periodError!, false, meta);
+
+            dateFrom = period.From;
+            dateTo = period.To;
+        }
+
         var limit = args.TryGetProperty("limit", out var l) ? l.GetInt32() : 20;
 
         var items = await cabinet.GetDocumentsAsync(

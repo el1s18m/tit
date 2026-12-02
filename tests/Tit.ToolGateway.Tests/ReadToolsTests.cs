@@ -14,6 +14,12 @@ public sealed class ReadToolsTests
             FakeBankApiClient.Context(clientId);
     }
 
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    }
+
     [Fact]
     public async Task SearchDocuments_maps_query_and_returns_envelope()
     {
@@ -75,6 +81,33 @@ public sealed class ReadToolsTests
 
         Assert.True(result.Ok);
         Assert.Equal(1, result.Data!["count"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task SearchDocuments_resolves_month_with_the_server_clock()
+    {
+        var tool = new DocumentSearchTool(new CabinetService(_fake),
+            new FixedClock(new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero)));
+
+        var result = await tool.InvokeAsync(_ctx.Create(),
+            FakeBankApiClient.Json("""{"period":{"month":11}}"""), default);
+
+        Assert.True(result.Ok);
+        Assert.Equal("2026-11-01", _fake.LastQuery!.DateFrom);
+        Assert.Equal("2026-11-30", _fake.LastQuery.DateTo);
+    }
+
+    [Fact]
+    public async Task SearchDocuments_rejects_period_together_with_dates()
+    {
+        var tool = new DocumentSearchTool(new CabinetService(_fake));
+
+        var result = await tool.InvokeAsync(_ctx.Create(),
+            FakeBankApiClient.Json("""{"period":{"month":11},"dateFrom":"2026-11-01"}"""), default);
+
+        Assert.False(result.Ok);
+        Assert.Equal("INVALID_ARGUMENTS", result.Error!.Code);
+        Assert.Null(_fake.LastQuery);
     }
 
     [Fact]
