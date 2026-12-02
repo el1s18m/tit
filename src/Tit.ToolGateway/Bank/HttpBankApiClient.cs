@@ -21,6 +21,13 @@ public sealed class HttpBankApiClient(HttpClient http) : IBankApiClient
         return await ReadAsync<ClientDto>(response, ct);
     }
 
+    public async Task<IReadOnlyList<ClientSummaryDto>> ListClientsAsync(
+        string token, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, "/_dev/clients", token, ct);
+        return await ReadAsync<ClientSummaryDto[]>(response, ct);
+    }
+
     public async Task<IReadOnlyList<CounterpartyDto>> FindCounterpartiesAsync(
         long clientId, string? name, string? unp, string token, CancellationToken ct)
     {
@@ -37,13 +44,14 @@ public sealed class HttpBankApiClient(HttpClient http) : IBankApiClient
     public async Task<IReadOnlyList<DocumentDto>> SearchDocumentsAsync(
         long clientId, DocumentQuery query, string token, CancellationToken ct)
     {
-        var parameters = new List<string>
-        {
-            $"docType={Uri.EscapeDataString(query.DocType)}",
-            $"limit={Math.Clamp(query.Limit, 1, 100)}"
-        };
+        var parameters = new List<string> { $"limit={Math.Clamp(query.Limit, 1, 100)}" };
+        if (!string.IsNullOrWhiteSpace(query.DocType))
+            parameters.Add($"docType={Uri.EscapeDataString(query.DocType)}");
         if (!string.IsNullOrWhiteSpace(query.DateFrom)) parameters.Add($"dateFrom={query.DateFrom}");
         if (!string.IsNullOrWhiteSpace(query.DateTo)) parameters.Add($"dateTo={query.DateTo}");
+        if (query.StatusId is not null) parameters.Add($"statusId={query.StatusId}");
+        if (query.IsFavorite is not null) parameters.Add($"isFavorite={query.IsFavorite.Value.ToString().ToLowerInvariant()}");
+        if (query.Offset > 0) parameters.Add($"offset={query.Offset}");
 
         using var response = await SendAsync(
             HttpMethod.Get, $"/api/v1/clients/{clientId}/documents?{string.Join("&", parameters)}", token, ct);
@@ -103,12 +111,12 @@ public sealed class HttpBankApiClient(HttpClient http) : IBankApiClient
     }
 
     public async Task<DocumentDto> PatchDocumentAsync(
-        long clientId, long documentId, IReadOnlyDictionary<string, string?> attributes,
-        string token, CancellationToken ct)
+        long clientId, long documentId, IReadOnlyDictionary<string, string?>? attributes,
+        bool? isFavorite, string token, CancellationToken ct)
     {
         var request = new PatchDocumentRequest(
-            IsFavorite: null,
-            Attributes: attributes
+            IsFavorite: isFavorite,
+            Attributes: attributes?
                 .Select(a => new AttributeInput(a.Key, a.Value))
                 .ToList());
 

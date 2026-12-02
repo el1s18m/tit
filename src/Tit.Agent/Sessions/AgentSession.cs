@@ -14,6 +14,7 @@ public sealed class AgentSession
     public List<ChatMessage> Messages { get; } = [];
     public List<string> Trace { get; } = [];
     public string? ActiveDraftId { get; set; }
+    public string? ActiveTokenId { get; set; }
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
 
     public void ResetStep() => Step = "IDLE";

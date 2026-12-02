@@ -95,6 +95,7 @@ public sealed class HttpBankApiClientTests : IClassFixture<BankMockHost>
         var patched = await _sut.PatchDocumentAsync(
             2000000020, id,
             new Dictionary<string, string?> { ["COMMON_COLUMNS_AMOUNT"] = "10.00" },
+            null,
             _token, default);
 
         Assert.Equal(id, patched.Id);

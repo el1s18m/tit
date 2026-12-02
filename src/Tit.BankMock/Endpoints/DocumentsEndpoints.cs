@@ -206,58 +206,68 @@ public static class DocumentsEndpoints
         if (document is null)
             throw new BankApiException(404, $"Документ id={documentId} не найден у клиента {id}");
 
-        if (!StatusCatalog.IsEditable(document.StatusId))
-            throw new BankApiException(409,
-                $"Редактирование запрещено: документ id={documentId} находится в статусе '{StatusCatalog.Name(document.StatusId)}' ({document.StatusId})");
-
-        if (request?.Attributes is null)
-            throw new BankApiException(400, "Поле attributes обязательно");
+        if (request is null)
+            throw new BankApiException(400, "Тело запроса обязательно");
 
         var incoming = request.Attributes;
 
-        if (incoming.Count == 0)
-            throw new BankApiException(400, "Передайте хотя бы один атрибут");
+        if (incoming is null && request.IsFavorite is null)
+            throw new BankApiException(400, "Передайте attributes и/или isFavorite");
 
-        if (incoming.Any(a => string.IsNullOrWhiteSpace(a.EnumName)))
-            throw new BankApiException(400, "У каждого атрибута должен быть enumName");
-
-        var duplicate = incoming
-            .GroupBy(a => a.EnumName!, StringComparer.Ordinal)
-            .FirstOrDefault(g => g.Count() > 1);
-
-        if (duplicate is not null)
-            throw new BankApiException(400, $"Атрибут {duplicate.Key} передан более одного раза");
-
-        var unknown = incoming.FirstOrDefault(a => !AllowedAttributes.Contains(a.EnumName!));
-        if (unknown is not null)
-            throw new BankApiException(400, $"Неизвестный или read-only атрибут {unknown.EnumName}");
-
-        foreach (var attribute in incoming)
-            ValidateValue(attribute.EnumName!, attribute.Value);
-
-        foreach (var attribute in incoming)
+        // Attributes are a document edit and are only allowed while the document is
+        // editable. A favorite mark is UI metadata, so it may be toggled at any status.
+        if (incoming is { Count: > 0 })
         {
-            var existing = document.Attributes
-                .FirstOrDefault(a => a.EnumName == attribute.EnumName);
+            if (!StatusCatalog.IsEditable(document.StatusId))
+                throw new BankApiException(409,
+                    $"Редактирование запрещено: документ id={documentId} находится в статусе '{StatusCatalog.Name(document.StatusId)}' ({document.StatusId})");
 
-            if (existing is null)
+            if (incoming.Any(a => string.IsNullOrWhiteSpace(a.EnumName)))
+                throw new BankApiException(400, "У каждого атрибута должен быть enumName");
+
+            var duplicate = incoming
+                .GroupBy(a => a.EnumName!, StringComparer.Ordinal)
+                .FirstOrDefault(g => g.Count() > 1);
+
+            if (duplicate is not null)
+                throw new BankApiException(400, $"Атрибут {duplicate.Key} передан более одного раза");
+
+            var unknown = incoming.FirstOrDefault(a => !AllowedAttributes.Contains(a.EnumName!));
+            if (unknown is not null)
+                throw new BankApiException(400, $"Неизвестный или read-only атрибут {unknown.EnumName}");
+
+            foreach (var attribute in incoming)
+                ValidateValue(attribute.EnumName!, attribute.Value);
+
+            foreach (var attribute in incoming)
             {
-                document.Attributes.Add(new DocumentAttributeEntity
+                var existing = document.Attributes
+                    .FirstOrDefault(a => a.EnumName == attribute.EnumName);
+
+                if (existing is null)
                 {
-                    EnumName = attribute.EnumName!,
-                    Value = string.IsNullOrEmpty(attribute.Value) ? null : attribute.Value
-                });
+                    document.Attributes.Add(new DocumentAttributeEntity
+                    {
+                        EnumName = attribute.EnumName!,
+                        Value = string.IsNullOrEmpty(attribute.Value) ? null : attribute.Value
+                    });
+                }
+                else
+                {
+                    existing.Value = string.IsNullOrEmpty(attribute.Value) ? null : attribute.Value;
+                }
             }
-            else
-            {
-                existing.Value = string.IsNullOrEmpty(attribute.Value) ? null : attribute.Value;
-            }
+
+            DocumentCompleteness.ApplyStatus(document);
+        }
+        else if (incoming is { Count: 0 } && request.IsFavorite is null)
+        {
+            throw new BankApiException(400, "Передайте хотя бы один атрибут");
         }
 
         if (request.IsFavorite is not null)
             document.IsFavorite = request.IsFavorite.Value;
 
-        DocumentCompleteness.ApplyStatus(document);
         await db.SaveChangesAsync(ct);
 
         return Results.Ok(ToDto(document));

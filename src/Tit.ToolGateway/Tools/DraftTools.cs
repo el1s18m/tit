@@ -93,7 +93,7 @@ public sealed class DraftCreateTool(IBankApiClient bank, DraftStore store) : Too
         }
 
         var document = attributes.Count > 0
-            ? await bank.PatchDocumentAsync(ctx.ClientId, documentId, attributes, ctx.AccessToken, ct)
+            ? await bank.PatchDocumentAsync(ctx.ClientId, documentId, attributes, null, ctx.AccessToken, ct)
             : FakeDocument(documentId, ctx.ClientId);
 
         var snapshot = new DraftSnapshot(
@@ -161,7 +161,7 @@ public sealed class DraftUpdateTool(IBankApiClient bank, DraftStore store) : Too
         if (attributes.Count == 0)
             return Fail("INVALID_ARGUMENTS", "Нужен хотя бы один атрибут.", false, meta);
 
-        var document = await bank.PatchDocumentAsync(ctx.ClientId, draftId, attributes, ctx.AccessToken, ct);
+        var document = await bank.PatchDocumentAsync(ctx.ClientId, draftId, attributes, null, ctx.AccessToken, ct);
         var updated = snapshot with
         {
             Attributes = DraftMapping.ToDictionary(document),

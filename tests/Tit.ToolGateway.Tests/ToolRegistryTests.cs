@@ -93,4 +93,58 @@ public sealed class ToolRegistryTests
         Assert.Contains(registry.List(ExposurePolicy.Draft), d => d.Name == "drafts.update");
         Assert.DoesNotContain(registry.List(ExposurePolicy.AwaitConfirm), d => d.Name == "drafts.update");
     }
+
+    [Fact]
+    public void Spec_active_sets_match_the_design()
+    {
+        var registry = Build(
+            new FakeTool("documents.search", SideEffect.Read),
+            new FakeTool("documents.get", SideEffect.Read),
+            new FakeTool("counterparties.find", SideEffect.Read),
+            new FakeTool("accounts.get_balance", SideEffect.Read),
+            new FakeTool("finance.calculate", SideEffect.Pure),
+            new FakeTool("reports.forecast", SideEffect.Read),
+            new FakeTool("drafts.create", SideEffect.Proposal),
+            new FakeTool("drafts.update", SideEffect.Proposal),
+            new FakeTool("drafts.cancel", SideEffect.Proposal),
+            new FakeTool("documents.save", SideEffect.Proposal),
+            new FakeTool("documents.set_favorite", SideEffect.Proposal),
+            new FakeTool("confirmations.request_payment", SideEffect.Proposal),
+            new FakeTool("confirmations.get_status", SideEffect.Read),
+            new FakeTool("client.get", SideEffect.Read));
+
+        Assert.Equal(8, registry.List("IDLE").Count);
+        Assert.Contains(registry.List("IDLE"), d => d.Name == "documents.save");
+        Assert.DoesNotContain(registry.List("IDLE"), d => d.Name == "client.get");
+        Assert.Contains(registry.List("PREPARE"), d => d.Name == "client.get");
+        Assert.Equal(9, registry.List("PREPARE").Count);
+        Assert.Equal(10, registry.List(ExposurePolicy.Draft).Count);
+        Assert.Contains(registry.List(ExposurePolicy.Draft), d => d.Name == "documents.save");
+        Assert.Contains(registry.List(ExposurePolicy.Draft), d => d.Name == "documents.set_favorite");
+        Assert.Single(registry.List(ExposurePolicy.AwaitConfirm));
+        Assert.Equal(2, registry.List(ExposurePolicy.AwaitReconcile).Count);
+    }
+
+    [Fact]
+    public void Irreversible_names_are_absent_from_every_step()
+    {
+        var registry = Build(
+            new FakeTool("documents.search", SideEffect.Read),
+            new FakeTool("documents.save", SideEffect.Proposal),
+            new FakeTool("documents.set_favorite", SideEffect.Proposal),
+            new FakeTool("confirmations.request_payment", SideEffect.Proposal));
+
+        foreach (var step in new[]
+                 {
+                     ExposurePolicy.Idle, ExposurePolicy.Toolloop, ExposurePolicy.Prepare,
+                     ExposurePolicy.Draft, ExposurePolicy.AwaitConfirm,
+                     ExposurePolicy.AwaitReconcile, ExposurePolicy.Explain
+                 })
+        {
+            Assert.DoesNotContain(registry.List(step), d =>
+                d.Name.Contains("sign", StringComparison.OrdinalIgnoreCase)
+                || d.Name.Contains("transfer", StringComparison.OrdinalIgnoreCase)
+                || d.Name.Contains("approve", StringComparison.OrdinalIgnoreCase));
+        }
+    }
 }

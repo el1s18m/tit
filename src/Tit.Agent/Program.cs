@@ -5,6 +5,7 @@ using Tit.Agent.Api;
 using Tit.Agent.Llm;
 using Tit.Agent.Sessions;
 using Tit.Agent.Tools;
+using Tit.ToolContracts;
 
 namespace Tit.Agent;
 
@@ -22,18 +23,24 @@ public partial class Program
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
-                    ValidIssuer = "tit-bank-mock",
+                    ValidIssuer = ClientTokenDefaults.Issuer,
                     ValidateAudience = true,
-                    ValidAudience = "tit",
+                    ValidAudience = ClientTokenDefaults.Audience,
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
-                        configuration["Auth:Key"] ?? "tit-bank-mock-development-key-change-in-production")),
+                        configuration["ClientAuth:Key"] ?? ClientTokenDefaults.DefaultKey)),
                     ClockSkew = TimeSpan.FromSeconds(30)
                 };
             });
         builder.Services.AddAuthorization();
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+        {
+            var origins = configuration.GetSection("Cors:Origins").Get<string[]>()
+                          ?? ["http://localhost:5173", "http://localhost:4173"];
+            policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
+        }));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<SessionStore>();
         builder.Services.AddSingleton<ToolCatalogCache>();
@@ -43,7 +50,7 @@ public partial class Program
         builder.Services.AddSingleton<ToolLoop>();
 
         builder.Services.AddHttpClient("gateway", http =>
-            http.BaseAddress = new Uri(configuration["Gateway:BaseUrl"] ?? "http://localhost:5090"));
+            http.BaseAddress = new Uri(configuration["Gateway:BaseUrl"] ?? "http://localhost:5021"));
 
         if (bool.TryParse(configuration["Agent:Llm:Enabled"], out var llmEnabled) && llmEnabled)
             builder.Services.AddHttpClient<IChatModel, OpenAiChatModel>();
@@ -52,6 +59,7 @@ public partial class Program
 
         var app = builder.Build();
 
+        app.UseCors();
         app.UseAuthentication();
         app.UseAuthorization();
 

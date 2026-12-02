@@ -24,13 +24,26 @@ public sealed class ExposurePolicy
         "accounts.get_balance",
         "finance.calculate",
         "reports.forecast",
-        "drafts.create"
+        "drafts.create",
+        "documents.save"
     };
 
-    private static readonly HashSet<string> DraftOnly = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> PrepareSet = new(Core, StringComparer.Ordinal)
     {
+        "client.get"
+    };
+
+    private static readonly HashSet<string> DraftSet = new(StringComparer.Ordinal)
+    {
+        "documents.search",
+        "documents.get",
+        "counterparties.find",
+        "accounts.get_balance",
+        "drafts.create",
         "drafts.update",
         "drafts.cancel",
+        "documents.save",
+        "documents.set_favorite",
         "confirmations.request_payment"
     };
 
@@ -52,8 +65,9 @@ public sealed class ExposurePolicy
 
         return step switch
         {
-            Idle or Toolloop or Prepare or Explain => Core.Contains(name),
-            Draft => Core.Contains(name) || DraftOnly.Contains(name),
+            Idle or Toolloop or Explain => Core.Contains(name),
+            Prepare => PrepareSet.Contains(name),
+            Draft => DraftSet.Contains(name),
             AwaitConfirm => AwaitConfirmOnly.Contains(name),
             AwaitReconcile => AwaitReconcileOnly.Contains(name),
             _ => false

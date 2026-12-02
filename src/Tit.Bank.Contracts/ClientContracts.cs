@@ -20,6 +20,9 @@ public sealed record LawAddressDto(string Address, string Country, string? Regio
 
 public sealed record ContactsDto(string? ChiefName, string? ChiefPhone);
 
+/// <summary>Short organization entry for the cabinet's organization switcher.</summary>
+public sealed record ClientSummaryDto(long Id, string Name, string Unp, string TypeNameShort);
+
 public sealed record CounterpartyDto(
     [property: JsonPropertyName("counterparty_id")] string CounterpartyId,
     string Name,

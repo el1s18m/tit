@@ -1,6 +1,8 @@
 using System.Linq;
 using System.Security.Claims;
+using Tit.ToolGateway.Auth;
 using Tit.ToolGateway.Confirmations;
+using Tit.ToolGateway.Policy;
 
 namespace Tit.ToolGateway.Endpoints;
 
@@ -25,6 +27,7 @@ public static class ConfirmEndpoint
         ConfirmDecisionRequest request,
         ClaimsPrincipal user,
         ConfirmationService service,
+        BankTokenService bankTokens,
         HttpContext http,
         CancellationToken ct)
     {
@@ -35,8 +38,18 @@ public static class ConfirmEndpoint
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
-        var accessToken = http.Request.Headers.Authorization.ToString().Replace("Bearer ", "", StringComparison.Ordinal);
-        var outcome = await service.DecideAsync(tokenId, decision, user, accessToken, ct);
+        long clientId;
+        try
+        {
+            clientId = OwnershipGuard.ResolveClientId(user);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        var bankToken = bankTokens.TokenFor(clientId);
+        var outcome = await service.DecideAsync(tokenId, decision, user, bankToken, ct);
 
         return outcome.Status switch
         {

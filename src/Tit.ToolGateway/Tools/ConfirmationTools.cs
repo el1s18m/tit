@@ -1,12 +1,15 @@
 using System.Text.Json;
 using Tit.ToolContracts;
+using Tit.ToolGateway.Bank;
+using Tit.ToolGateway.Cabinet;
 using Tit.ToolGateway.Confirmations;
 using Tit.ToolGateway.Drafts;
 
 namespace Tit.ToolGateway.Tools;
 
 /// <summary>Requests a human confirmation token. It never signs and never accepts amount changes.</summary>
-public sealed class ConfirmRequestPaymentTool(ConfirmationService service, DraftStore store) : ToolBase
+public sealed class ConfirmRequestPaymentTool(
+    ConfirmationService service, DraftStore store, IBankApiClient bank) : ToolBase
 {
     public override ToolDescriptor Descriptor { get; } = new(
         "confirmations.request_payment",
@@ -41,6 +44,9 @@ public sealed class ConfirmRequestPaymentTool(ConfirmationService service, Draft
 
         var token = await service.IssueAsync(awaiting, ctx);
 
+        var document = await bank.GetDocumentAsync(
+            ctx.ClientId, draftId, ctx.AccessToken, ct);
+
         return Ok(new
         {
             tokenId = token.Id,
@@ -48,17 +54,18 @@ public sealed class ConfirmRequestPaymentTool(ConfirmationService service, Draft
             state = awaiting.State,
             expiresAt = token.ExpiresAt,
             draftHash = token.DraftHash,
-            attributes = awaiting.Attributes
+            document = CabinetService.ToView(document)
         }, meta);
     }
 }
 
-/// <summary>Read-only status of a confirmation token, used after an UNKNOWN sign outcome.</summary>
-public sealed class ConfirmGetStatusTool(ConfirmationService service) : ToolBase
+/// <summary>Status of a confirmation, read from the draft state so the agent can leave AWAIT_CONFIRM.</summary>
+public sealed class ConfirmGetStatusTool(
+    ConfirmationService service, DraftStore store, TimeProvider clock) : ToolBase
 {
     public override ToolDescriptor Descriptor { get; } = new(
         "confirmations.get_status",
-        "Возвращает состояние подтверждения по токену. Используется, когда исход подписи не определён.",
+        "Возвращает состояние подтверждения по токену: PENDING, SIGNED, DECLINED, EXPIRED или UNKNOWN.",
         Schemas.Parse("""
         {
           "type": "object",
@@ -81,7 +88,32 @@ public sealed class ConfirmGetStatusTool(ConfirmationService service) : ToolBase
         if (token is null)
             return Task.FromResult(Fail("NOT_FOUND", "Подтверждение не найдено.", false, meta));
 
-        var status = token.Used ? "DONE" : "PENDING";
-        return Task.FromResult(Ok(new { tokenId, status, expiresAt = token.ExpiresAt }, meta));
+        var draft = store.GetOwned(token.DraftId, token.ClientId, token.SessionId);
+        var status = StatusOf(token, draft);
+
+        return Task.FromResult(Ok(new
+        {
+            tokenId,
+            status,
+            draftId = token.DraftId,
+            expiresAt = token.ExpiresAt
+        }, meta));
+    }
+
+    private string StatusOf(ConfirmationToken token, DraftSnapshot? draft)
+    {
+        if (draft?.State is "SIGNED" or "EXECUTED")
+            return "SIGNED";
+
+        if (draft?.State is "DECLINED")
+            return "DECLINED";
+
+        if (clock.GetUtcNow() >= token.ExpiresAt)
+            return "EXPIRED";
+
+        if (draft?.State is "AWAIT_RECONCILE" or "FAILED" or "CANCELLED" or null)
+            return "UNKNOWN";
+
+        return token.Used ? "UNKNOWN" : "PENDING";
     }
 }

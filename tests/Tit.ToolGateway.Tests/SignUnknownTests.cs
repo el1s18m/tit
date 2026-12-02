@@ -51,7 +51,7 @@ public sealed class SignUnknownTests
 
         await _service.DecideAsync(token.Id, "approve", User("2000000020"));
 
-        Assert.Equal("AWAIT_RECONCILE", _store.Get(555)!.State);
+        Assert.Equal("AWAIT_RECONCILE", _store.GetOwned(555, 2000000020, "s1")!.State);
     }
 
     [Fact]

@@ -13,7 +13,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Tit.ToolContracts\Tit.ToolContracts.csproj" />
-    <ProjectReference Include="..\Tit.Bank.Contracts\Tit.Bank.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

@@ -7,7 +7,9 @@ using Microsoft.IdentityModel.Tokens;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Tit.ToolContracts;
+using Tit.ToolGateway.Auth;
 using Tit.ToolGateway.Bank;
+using Tit.ToolGateway.Cabinet;
 using Tit.ToolGateway.Confirmations;
 using Tit.ToolGateway.Drafts;
 using Tit.ToolGateway.Endpoints;
@@ -33,19 +35,27 @@ public partial class Program
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
-                    ValidIssuer = "tit-bank-mock",
+                    ValidIssuer = ClientTokenService.Issuer,
                     ValidateAudience = true,
-                    ValidAudience = "tit",
+                    ValidAudience = ClientTokenService.Audience,
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
-                    IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
-                        configuration["Auth:Key"] ?? "tit-bank-mock-development-key-change-in-production")),
+                    IssuerSigningKey = ClientTokenService.Key(configuration),
                     ClockSkew = TimeSpan.FromSeconds(30)
                 };
             });
         builder.Services.AddAuthorization();
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+        {
+            var origins = configuration.GetSection("Cors:Origins").Get<string[]>()
+                          ?? ["http://localhost:5173", "http://localhost:4173"];
+            policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
+        }));
         builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<ClientTokenService>();
+        builder.Services.AddSingleton<BankTokenService>();
+        builder.Services.AddSingleton<CabinetService>();
         builder.Services.AddSingleton<DraftStore>();
         builder.Services.AddSingleton<ConfirmationService>();
         builder.Services.AddSingleton<IBankApiClient>(_ => new HttpBankApiClient(new HttpClient
@@ -63,6 +73,8 @@ public partial class Program
         builder.Services.AddSingleton<ITool, DraftCreateTool>();
         builder.Services.AddSingleton<ITool, DraftUpdateTool>();
         builder.Services.AddSingleton<ITool, DraftCancelTool>();
+        builder.Services.AddSingleton<ITool, DocumentsSaveTool>();
+        builder.Services.AddSingleton<ITool, DocumentsSetFavoriteTool>();
         builder.Services.AddSingleton<ITool, ConfirmRequestPaymentTool>();
         builder.Services.AddSingleton<ITool, ConfirmGetStatusTool>();
         builder.Services.AddSingleton<IToolRegistry>(sp => new ToolRegistry(sp.GetServices<ITool>()));
@@ -76,10 +88,13 @@ public partial class Program
 
         var app = builder.Build();
 
+        app.UseCors();
         app.UseAuthentication();
         app.UseAuthorization();
 
         app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+        app.MapAuthEndpoints();
+        app.MapCabinetEndpoints();
         app.MapConfirmEndpoint();
         app.MapMcp(HttpEndpoint).RequireAuthorization();
 
@@ -103,12 +118,13 @@ public partial class Program
         var registry = services.GetRequiredService<IToolRegistry>();
         var validator = services.GetRequiredService<ToolCallValidator>();
         var http = services.GetRequiredService<IHttpContextAccessor>();
+        var bankTokens = services.GetRequiredService<BankTokenService>();
 
         var user = request.User ?? new ClaimsPrincipal(new ClaimsIdentity());
         var step = CurrentStep(services);
 
         var envelope = await InvokeAsync(
-            request.Params, user, step, registry, validator, http.HttpContext, ct);
+            request.Params, user, step, registry, validator, bankTokens, http.HttpContext, ct);
 
         return new CallToolResult
         {
@@ -125,6 +141,7 @@ public partial class Program
         string step,
         IToolRegistry registry,
         ToolCallValidator validator,
+        BankTokenService bankTokens,
         HttpContext? http,
         CancellationToken ct)
     {
@@ -154,10 +171,11 @@ public partial class Program
         if (string.IsNullOrWhiteSpace(sessionId))
             sessionId = "default";
 
-        var accessToken = http?.Request.Headers.Authorization.ToString()
-            .Replace("Bearer ", "", StringComparison.Ordinal) ?? "";
+        // The browser holds a client token; the bank only ever sees a bank token
+        // minted here, inside the gateway.
+        var bankToken = bankTokens.TokenFor(clientId);
 
-        var ctx = new ToolContext(clientId, sessionId, user, accessToken);
+        var ctx = new ToolContext(clientId, sessionId, user, bankToken);
 
         var validation = validator.Validate(parameters.Name, args, ctx, step);
         if (!validation.Allowed)

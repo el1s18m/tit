@@ -93,6 +93,22 @@ public sealed class DraftToolsTests
     }
 
     [Fact]
+    public async Task Update_draft_from_another_session_is_rejected()
+    {
+        var created = await Create("{}");
+        var draftId = created.Data!["draftId"]!.GetValue<long>();
+
+        var result = await new DraftUpdateTool(_fake, _store).InvokeAsync(
+            FakeBankApiClient.Context(sessionId: "s2"),
+            FakeBankApiClient.Json("{\"draftId\":" + draftId + ",\"attributes\":{\"COMMON_COLUMNS_AMOUNT\":\"10.00\"}}"),
+            default);
+
+        Assert.False(result.Ok);
+        Assert.Equal("DRAFT_NOT_FOUND", result.Error!.Code);
+        Assert.Null(_fake.LastPatchedDocumentId);
+    }
+
+    [Fact]
     public async Task Cancel_is_local_and_does_not_patch_bank()
     {
         var created = await Create("{}");

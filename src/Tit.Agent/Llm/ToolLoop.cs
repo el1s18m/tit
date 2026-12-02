@@ -8,7 +8,26 @@ using Tit.ToolContracts;
 
 namespace Tit.Agent.Llm;
 
-public sealed record TurnBlock(string Type, string? Text = null, JsonNode? Data = null);
+public sealed record ChoiceItem(string Id, string Title, string? Subtitle = null);
+
+public sealed record ConfirmBlock(
+    string TokenId,
+    DateTimeOffset ExpiresAt,
+    DocumentView Document,
+    bool RequiresExplicit = true);
+
+/// <summary>
+/// A UI block. Fields are explicit instead of one untyped <c>data</c> bag, so the
+/// frontend can render text, choices, drafts, confirmations and errors without guessing.
+/// </summary>
+public sealed record TurnBlock(
+    string Type,
+    string? Text = null,
+    IReadOnlyList<ChoiceItem>? Items = null,
+    DraftView? Draft = null,
+    ConfirmBlock? Confirm = null,
+    ToolError? Error = null,
+    JsonNode? Data = null);
 
 public sealed record TurnResult(
     IReadOnlyList<TurnBlock> Blocks,
@@ -23,27 +42,32 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
 {
     public const int MaxSteps = 8;
 
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
     public async Task<TurnResult> RunAsync(AgentSession session, string userText, CancellationToken ct)
     {
         var blocks = new List<TurnBlock>();
         var trace = new List<string>();
 
-        var available = await tools.ListToolsAsync(session.AccessToken, ct);
-        var names = available.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
-
         session.Messages.Add(new ChatMessage("user", userText));
+
+        await ReconcileBeforeTurnAsync(session, blocks, trace, ct);
 
         var stoppedByLimit = false;
         var calledTool = false;
 
-        for (var step = 0; ; step++)
+        for (var round = 0; ; round++)
         {
-            if (step >= MaxSteps)
+            if (round >= MaxSteps)
             {
                 stoppedByLimit = true;
                 trace.Add("STEP_LIMIT_REACHED");
                 break;
             }
+
+            var available = await tools.ListToolsAsync(
+                session.AccessToken, session.Id, session.Step, ct);
+            var names = available.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
 
             var prompt = new PromptContext(
                 session.ClientId,
@@ -82,8 +106,10 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                     trace.Add($"TOOL_NOT_ALLOWED:{call.Name}");
                     audit?.Write("TOOL_CALL_DENIED", session.Id, session.ClientId, call.Name,
                         "TOOL_NOT_ALLOWED");
-                    blocks.Add(new TurnBlock("error",
-                        $"Инструмент «{call.Name}» недоступен. Доступны только активные инструменты."));
+                    blocks.Add(new TurnBlock("error", Error: new ToolError(
+                        "TOOL_NOT_ALLOWED",
+                        $"Инструмент «{call.Name}» недоступен. Доступны только активные инструменты.",
+                        false)));
                     session.Messages.Add(new ChatMessage("tool",
                         Guard.UntrustedContent.Wrap("tool-error",
                             JsonSerializer.Serialize(ToolResult.FailResult(
@@ -96,53 +122,31 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                 }
 
                 calledTool = true;
-                var result = await tools.CallAsync(call.Name, call.Arguments, session.AccessToken, ct);
+                var result = await tools.CallAsync(
+                    call.Name, call.Arguments, session.AccessToken, session.Id, session.Step, ct);
                 trace.Add(result.Ok ? $"TOOL_CALL_ALLOWED:{call.Name}" : $"TOOL_CALL_DENIED:{call.Name}:{result.Error?.Code}");
                 audit?.Write(result.Ok ? "TOOL_CALL_ALLOWED" : "TOOL_CALL_DENIED",
                     session.Id, session.ClientId, call.Name, result.Error?.Code);
 
                 if (!result.Ok)
                 {
-                    var code = result.Error?.Code ?? "BANK_ERROR";
-                    blocks.Add(new TurnBlock("error",
-                        Guard.OutputGuard.Sanitize(
-                            $"Не удалось выполнить {call.Name}: {code}. {result.Error?.Message}")));
+                    blocks.Add(new TurnBlock("error", Error: result.Error ?? new ToolError(
+                        "BANK_ERROR", $"Не удалось выполнить {call.Name}.", false)));
                     session.Messages.Add(new ChatMessage("tool",
                         Guard.UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result)),
                         ToolCallId: call.Id, Name: call.Name));
                     continue;
                 }
 
-                if (call.Name == "confirmations.request_payment")
-                {
-                    session.State = "AWAIT_CONFIRM";
-                    session.Step = "AWAIT_CONFIRM";
-                }
+                ApplyTransition(call.Name, session, result, blocks, trace);
+                AddResultBlocks(call.Name, result, blocks);
 
-                if (call.Name == "confirmations.get_status"
-                    && string.Equals(result.Data?["status"]?.GetValue<string>(), "UNKNOWN",
-                        StringComparison.OrdinalIgnoreCase))
-                {
-                    session.State = "AWAIT_RECONCILE";
-                    session.Step = "AWAIT_RECONCILE";
-                    blocks.Add(new TurnBlock("text",
-                        "Платёж отправлен, но банк не подтвердил результат. Статус уточняется — не повторяйте подпись."));
-                    blocks.Add(new TurnBlock("choices", Data: JsonSerializer.SerializeToNode(new
-                    {
-                        options = new[]
-                        {
-                            new { action = "documents.get", label = "Сверить документ в банке" }
-                        }
-                    })));
-                }
-
-                blocks.Add(new TurnBlock("data", Data: JsonSerializer.SerializeToNode(result)));
                 session.Messages.Add(new ChatMessage("tool",
                     Guard.UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result)),
                     ToolCallId: call.Id, Name: call.Name));
             }
 
-            if (calledTool && step + 1 >= MaxSteps)
+            if (calledTool && round + 1 >= MaxSteps)
             {
                 stoppedByLimit = true;
                 trace.Add("STEP_LIMIT_REACHED");
@@ -151,5 +155,167 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
 
         session.Trace.AddRange(trace);
         return new TurnResult(blocks, trace, stoppedByLimit);
+    }
+
+    /// <summary>
+    /// If the previous turn ended in confirmation, check its outcome before asking the
+    /// model. This is how the UI's direct confirm call gets back into the dialog.
+    /// </summary>
+    private async Task ReconcileBeforeTurnAsync(
+        AgentSession session, List<TurnBlock> blocks, List<string> trace, CancellationToken ct)
+    {
+        if (session.ActiveTokenId is null
+            || session.State is not ("AWAIT_CONFIRM" or "AWAIT_RECONCILE"))
+        {
+            return;
+        }
+
+        var args = JsonSerializer.SerializeToElement(new { tokenId = session.ActiveTokenId });
+        var result = await tools.CallAsync(
+            "confirmations.get_status", args, session.AccessToken, session.Id, session.Step, ct);
+
+        var status = result.Ok
+            ? result.Data?["status"]?.GetValue<string>()
+            : result.Error?.Code;
+
+        trace.Add($"CONFIRM_STATUS:{status ?? "UNKNOWN"}");
+
+        switch (status)
+        {
+            case "SIGNED":
+                blocks.Add(new TurnBlock("text",
+                    "Подтверждение выполнено: документ подписан банком."));
+                SetIdle(session);
+                break;
+            case "DECLINED":
+                blocks.Add(new TurnBlock("text",
+                    "Подтверждение отклонено: документ не подписан."));
+                SetIdle(session);
+                break;
+            case "EXPIRED":
+                blocks.Add(new TurnBlock("text",
+                    "Срок подтверждения истёк. Запросите подтверждение заново."));
+                SetIdle(session);
+                break;
+            case "PENDING":
+                blocks.Add(new TurnBlock("text",
+                    "Подтверждение ещё ожидает вашего решения в кабинете. Незавершённых платежей нет."));
+                session.State = "AWAIT_CONFIRM";
+                session.Step = "AWAIT_CONFIRM";
+                break;
+            default:
+                AddReconcileBlocks(blocks);
+                session.State = "AWAIT_RECONCILE";
+                session.Step = "AWAIT_RECONCILE";
+                break;
+        }
+    }
+
+    private static void SetIdle(AgentSession session)
+    {
+        session.State = "IDLE";
+        session.Step = "IDLE";
+        session.ActiveTokenId = null;
+    }
+
+    private static void ApplyTransition(
+        string toolName, AgentSession session, ToolResult result, List<TurnBlock> blocks, List<string> trace)
+    {
+        switch (toolName)
+        {
+            case "drafts.create":
+            case "documents.save":
+                if (session.Step is "IDLE" or "TOOL_LOOP" or "EXPLAIN" or "PREPARE")
+                {
+                    session.State = "DRAFT";
+                    session.Step = "DRAFT";
+                }
+                break;
+
+            case "confirmations.request_payment":
+                session.State = "AWAIT_CONFIRM";
+                session.Step = "AWAIT_CONFIRM";
+                session.ActiveTokenId = result.Data?["tokenId"]?.GetValue<string>();
+                break;
+
+            case "confirmations.get_status":
+                ApplyConfirmStatus(session, result.Data?["status"]?.GetValue<string>(), blocks, trace);
+                break;
+        }
+    }
+
+    private static void ApplyConfirmStatus(
+        AgentSession session, string? status, List<TurnBlock> blocks, List<string> trace)
+    {
+        switch (status)
+        {
+            case "SIGNED":
+            case "DECLINED":
+            case "EXPIRED":
+                trace.Add($"CONFIRM_STATUS:{status}");
+                SetIdle(session);
+                break;
+            case "UNKNOWN":
+                session.State = "AWAIT_RECONCILE";
+                session.Step = "AWAIT_RECONCILE";
+                AddReconcileBlocks(blocks);
+                break;
+            case "PENDING":
+                session.State = "AWAIT_CONFIRM";
+                session.Step = "AWAIT_CONFIRM";
+                break;
+        }
+    }
+
+    private static void AddReconcileBlocks(List<TurnBlock> blocks)
+    {
+        blocks.Add(new TurnBlock("text",
+            "Банк не подтвердил результат подписи. Статус уточняется — не повторяйте подпись."));
+        blocks.Add(new TurnBlock("choices", Items:
+        [
+            new ChoiceItem("documents.get", "Проверить документ", "Уточнить статус в банке")
+        ]));
+    }
+
+    private static void AddResultBlocks(string toolName, ToolResult result, List<TurnBlock> blocks)
+    {
+        if (result.Data is null)
+            return;
+
+        if (toolName == "confirmations.request_payment")
+        {
+            var draftId = result.Data["draftId"]?.GetValue<long>() ?? 0;
+            var state = result.Data["state"]?.GetValue<string>() ?? "AWAIT_CONFIRM";
+            var document = result.Data["document"]?.Deserialize<DocumentView>(Json);
+            var tokenId = result.Data["tokenId"]?.GetValue<string>() ?? string.Empty;
+            var expiresAt = result.Data["expiresAt"]?.GetValue<DateTimeOffset>()
+                            ?? DateTimeOffset.UtcNow;
+
+            if (document is not null)
+            {
+                blocks.Add(new TurnBlock("draft",
+                    Draft: new DraftView(draftId, state, document)));
+                blocks.Add(new TurnBlock("confirm",
+                    Confirm: new ConfirmBlock(tokenId, expiresAt, document)));
+            }
+            else
+            {
+                blocks.Add(new TurnBlock("data", Data: result.Data.DeepClone()));
+            }
+
+            return;
+        }
+
+        if (toolName == "documents.save")
+        {
+            var draft = result.Data.Deserialize<DraftView>(Json);
+            if (draft is not null)
+            {
+                blocks.Add(new TurnBlock("draft", Draft: draft));
+                return;
+            }
+        }
+
+        blocks.Add(new TurnBlock("data", Data: result.Data.DeepClone()));
     }
 }

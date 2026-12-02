@@ -92,7 +92,7 @@ public sealed class ConfirmationService(IBankApiClient bank, DraftStore store, T
                 return ConfirmOutcome.Of("FORBIDDEN",
                     error: new ToolError("FORBIDDEN", "Подтверждение принадлежит другому пользователю.", false));
 
-            var draft = store.Get(existing.DraftId);
+            var draft = store.GetOwned(existing.DraftId, existing.ClientId, existing.SessionId);
             if (draft is null)
                 return ConfirmOutcome.Of("NOT_FOUND");
 
@@ -120,7 +120,7 @@ public sealed class ConfirmationService(IBankApiClient bank, DraftStore store, T
             var document = await bank.SignDocumentAsync(
                 token.ClientId, token.DraftId, Guid.NewGuid().ToString("N"), accessToken, ct);
 
-            var draft = store.Get(token.DraftId);
+            var draft = store.GetOwned(token.DraftId, token.ClientId, token.SessionId);
             if (draft is not null)
                 store.Update(draft with { State = "SIGNED" });
 
@@ -128,7 +128,7 @@ public sealed class ConfirmationService(IBankApiClient bank, DraftStore store, T
         }
         catch (BankApiException ex) when (ex.Status is 408 or 504 or >= 500)
         {
-            var draft = store.Get(token.DraftId);
+            var draft = store.GetOwned(token.DraftId, token.ClientId, token.SessionId);
             if (draft is not null)
                 store.Update(draft with { State = "AWAIT_RECONCILE" });
 
@@ -139,7 +139,7 @@ public sealed class ConfirmationService(IBankApiClient bank, DraftStore store, T
         }
         catch (Exception ex) when (ex is TaskCanceledException or TimeoutException)
         {
-            var draft = store.Get(token.DraftId);
+            var draft = store.GetOwned(token.DraftId, token.ClientId, token.SessionId);
             if (draft is not null)
                 store.Update(draft with { State = "AWAIT_RECONCILE" });
 
@@ -150,7 +150,7 @@ public sealed class ConfirmationService(IBankApiClient bank, DraftStore store, T
         }
         catch (BankApiException ex)
         {
-            var draft = store.Get(token.DraftId);
+            var draft = store.GetOwned(token.DraftId, token.ClientId, token.SessionId);
             if (draft is not null)
                 store.Update(draft with { State = "FAILED" });
 

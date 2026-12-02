@@ -231,3 +231,30 @@ dialog{inline-size:min(475px,calc(100% - 24px));max-inline-size:calc(100% - 24px
   .info-group button { min-height: 52px; font-size: 1rem; }
 }
 @media(prefers-reduced-motion:reduce){.floating-agent{transition:none}}
+
+/* data-backed cabinet, chat blocks */
+.loading-overlay{padding:40px 0;text-align:center;color:var(--muted);font-size:.95rem}
+.load-error{display:grid;gap:12px;justify-items:start;padding:18px;border:1px solid #e4b4b6;border-radius:13px;background:#fdf3f3;color:#8d2427;margin-bottom:16px}
+.load-error p{margin:0}
+.load-error .primary{background:#a1272b;color:#fff}
+.chat{grid-template-rows:auto 1fr auto auto}
+.message.agent{max-width:96%}
+.message.failed{background:#fdf3f3;color:#8d2427}
+.message-text,.block-text{margin:0}
+.message-text+.block-text,.block-text+.block-text{margin-top:6px}
+.message .block-text{color:var(--ink)}
+.message .block-error{color:#a1272b;margin:6px 0 0}
+.message .suggestions{margin:0}
+.message .choices{display:grid;gap:6px;margin-top:6px}
+.message .choices button small{display:block;font-weight:400;color:var(--muted);margin-top:2px}
+.message .draft-card,.message .confirm-card{background:var(--white);border:1px solid var(--accent-tint);border-radius:10px;padding:10px;margin-top:8px}
+.message .draft-card b,.message .confirm-card b{color:var(--accent-ink)}
+.message .draft-card dl,.message .confirm-card dl{margin:8px 0 0;grid-template-columns:max-content minmax(0,1fr);font-size:.8rem;gap:5px 9px}
+.message .confirm-card .dialog-actions{margin-top:9px}
+.message .dialog-actions{display:flex;gap:6px;flex-wrap:wrap}
+.message .dialog-actions .primary,.message .dialog-actions .secondary{min-height:32px;padding:5px 11px;font-size:.8rem;border-radius:8px}
+.message .decided{margin:9px 0 0;color:var(--accent-ink);font-weight:700}
+.message.trace{background:var(--accent-softer);max-width:100%}
+.message .trace{margin:8px 0 0;padding-left:20px;display:grid;gap:4px;font-family:ui-monospace,monospace;font-size:.74rem;line-height:1.45}
+.chat-tools{border-top:1px solid var(--line);padding:7px 11px;display:flex;justify-content:flex-end}
+.chat-tools .secondary{min-height:30px;padding:4px 10px;font-size:.76rem}
