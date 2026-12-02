@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Tit.Agent.Api;
 using Tit.Agent.Llm;
+using Tit.Agent.Knowledge;
 using Tit.Agent.Sessions;
 using Tit.Agent.Tools;
 using Tit.ToolContracts;
@@ -51,6 +52,7 @@ public partial class Program
             Path.Combine(AppContext.BaseDirectory, "audit", Audit.AuditWriter.FileName)));
         builder.Services.AddSingleton<IMcpToolClient, McpToolClient>();
         builder.Services.AddSingleton<ToolLoop>();
+        builder.Services.AddSingleton(_ => new KnowledgeBase(Path.Combine(AppContext.BaseDirectory, "Knowledge", "Corpus")));
 
         builder.Services.AddHttpClient("gateway", http =>
             http.BaseAddress = new Uri(configuration["Gateway:BaseUrl"] ?? "http://localhost:5021"));
@@ -68,6 +70,15 @@ public partial class Program
 
         app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
         app.MapSessionEndpoints();
+        app.MapPost("/api/agent/v1/knowledge", async (KnowledgeQuestion input, KnowledgeBase kb,
+            IChatModel model, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(input.Question) || input.Question.Length > 500 ||
+                input.Device is not ("desktop" or "mobile"))
+                return Results.BadRequest(new { error = "Введите вопрос до 500 символов и укажите устройство." });
+            return Results.Ok(await kb.Answer(input.Question, input.Device == "mobile",
+                model is RulePlanner ? null : model, ct));
+        }).RequireAuthorization();
 
         app.Run();
     }

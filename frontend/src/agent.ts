@@ -121,3 +121,15 @@ export interface ExplainResponse {
 
 export const explain = (sessionId: string) =>
   agentRequest<ExplainResponse>(`/api/agent/v1/sessions/${encodeURIComponent(sessionId)}/explain`)
+
+export interface KnowledgeReply {
+  text: string
+  sources: { title: string; url: string; version: string; text: string }[]
+  mode: 'generated' | 'extractive' | 'clarify' | 'unknown'
+  suggestions: string[]
+}
+
+export const askKnowledge = (question: string, mobile: boolean) =>
+  agentRequest<KnowledgeReply>('/api/agent/v1/knowledge', {
+    method: 'POST', body: JSON.stringify({ question, device: mobile ? 'mobile' : 'desktop' }),
+  })

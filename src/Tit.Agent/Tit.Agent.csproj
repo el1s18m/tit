@@ -15,4 +15,8 @@
     <ProjectReference Include="..\Tit.ToolContracts\Tit.ToolContracts.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Update="Knowledge/Corpus/*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Knowledge/Corpus/revision.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

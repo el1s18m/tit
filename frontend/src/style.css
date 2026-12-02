@@ -286,3 +286,12 @@ dialog{inline-size:min(475px,calc(100% - 24px));max-inline-size:calc(100% - 24px
 
 .message .confirm-balance{margin:8px 0 0;padding:6px 8px;border-radius:6px;font-size:.78rem;background:#eef6f5;color:#1f5f5a}
 .message .confirm-balance.balance-tight,.message .confirm-balance.balance-insufficient,.message .confirm-balance.balance-unavailable{background:#fff4e5;color:#8a4b00;border:1px solid #f5c27a}
+
+.chat { grid-template-rows: auto auto minmax(0,1fr) auto; grid-auto-rows: auto; }
+.knowledge-tabs { display: flex; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.knowledge-tabs button { border: 0; border-radius: 7px; padding: 6px 12px; background: transparent; }
+.knowledge-tabs button[aria-pressed=true] { background: var(--accent-deep); color: white; }
+.knowledge-sources { margin-top: 8px; overflow-wrap: anywhere; }
+.knowledge-sources summary { cursor: pointer; }
+.knowledge-sources div { margin-block: 8px; }
+.knowledge-sources a { color: inherit; }

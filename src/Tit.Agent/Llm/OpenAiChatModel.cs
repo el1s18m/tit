@@ -21,10 +21,14 @@ public sealed class OpenAiChatModel(HttpClient http, IConfiguration configuratio
         {
             ["model"] = ModelName(),
             ["stream"] = false,
-            ["messages"] = new JsonArray(request.Messages.Select(ToMessage).ToArray()),
-            ["tools"] = new JsonArray(request.Tools.Select(ToTool).ToArray()),
-            ["tool_choice"] = "auto"
+            ["messages"] = new JsonArray(request.Messages.Select(ToMessage).ToArray())
         };
+
+        if (request.Tools.Count > 0)
+        {
+            payload["tools"] = new JsonArray(request.Tools.Select(ToTool).ToArray());
+            payload["tool_choice"] = "auto";
+        }
 
         using var message = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
