@@ -315,7 +315,8 @@ public sealed class ExplainTests
 
         Assert.Equal("SIGNED", why.Confirmation!.Status);
         Assert.Contains("явно подтвердили", why.Confirmation.Text);
-        Assert.Contains("aud-approve", why.Confirmation.Text);
+        Assert.DoesNotContain("aud-approve", why.Confirmation.Text);
+        Assert.Equal("aud-approve", why.Confirmation.AuditRef);
         Assert.Equal("IDLE", session.State);
         Assert.StartsWith("Я подготовил черновик", why.Summary);
     }
@@ -366,6 +367,8 @@ public sealed class ExplainTests
     [Theory]
     [InlineData("почему ты так решил?", true)]
     [InlineData("Почему так?", true)]
+    [InlineData("Что сделано", true)]
+    [InlineData("что ты сделал?", true)]
     [InlineData("объясни, как ты посчитал", true)]
     [InlineData("на каком основании такой прогноз?", true)]
     [InlineData("покажи платежи Бете", false)]

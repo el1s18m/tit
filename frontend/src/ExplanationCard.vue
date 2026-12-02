@@ -6,7 +6,7 @@ defineProps<{ explanation: Explanation }>()
 
 <template>
   <div class="explain-card">
-    <b>Почему так?</b>
+    <b>Что сделано</b>
     <p class="explain-summary">{{ explanation.summary }}</p>
     <ul v-if="explanation.steps.length" class="explain-steps">
       <li v-for="step in explanation.steps" :key="step.number">

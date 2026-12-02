@@ -1,8 +1,9 @@
 <script lang="ts">
 import MarkdownIt from 'markdown-it'
 
-const markdown = new MarkdownIt({ html: false, breaks: true }).disable('image')
-markdown.validateLink = url => /^https?:\/\//i.test(url)
+// The assistant never links out: links, autolinks and images are not rendered at all.
+const markdown = new MarkdownIt({ html: false, breaks: true, linkify: false }).disable(['image', 'link', 'autolink'])
+markdown.validateLink = () => false
 </script>
 
 <script setup lang="ts">
