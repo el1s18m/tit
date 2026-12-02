@@ -76,8 +76,17 @@ public partial class Program
             if (string.IsNullOrWhiteSpace(input.Question) || input.Question.Length > 500 ||
                 input.Device is not ("desktop" or "mobile"))
                 return Results.BadRequest(new { error = "Введите вопрос до 500 символов и укажите устройство." });
-            return Results.Ok(await kb.Answer(input.Question, input.Device == "mobile",
-                model is RulePlanner ? null : model, ct));
+            if (Tit.Agent.Guard.InjectionGuard.Detect(input.Question) is not null)
+                return Results.Ok(new KnowledgeReply(Tit.Agent.Guard.InjectionGuard.Refusal.TrimEnd(':', ' ') + ".", [], "refused", []));
+
+            var reply = await kb.Answer(input.Question, input.Device == "mobile",
+                model is RulePlanner ? null : model, ct);
+            // Customers get the answer itself: the passages' repository links stay on the server.
+            return Results.Ok(reply with
+            {
+                Text = Tit.Agent.Guard.ReplyLayout.Normalize(Tit.Agent.Guard.OutputGuard.Sanitize(reply.Text)),
+                Sources = []
+            });
         }).RequireAuthorization();
 
         app.Run();
