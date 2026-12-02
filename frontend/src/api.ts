@@ -1,5 +1,11 @@
-const GATEWAY_URL = normalize(import.meta.env.VITE_GATEWAY_URL, 'http://localhost:5021')
-const AGENT_URL = normalize(import.meta.env.VITE_AGENT_URL, 'http://localhost:5000')
+// Без явных VITE_*_URL адреса бэкендов берутся с того же хоста, что и UI:
+// кабинет работает и по localhost, и по LAN-адресу (например, 192.168.1.10).
+const pageHost = typeof window !== 'undefined' && window.location.hostname
+  ? window.location.hostname
+  : 'localhost'
+const hostForUrl = pageHost.includes(':') ? `[${pageHost}]` : pageHost
+const GATEWAY_URL = normalize(import.meta.env.VITE_GATEWAY_URL, `http://${hostForUrl}:5021`)
+const AGENT_URL = normalize(import.meta.env.VITE_AGENT_URL, `http://${hostForUrl}:5000`)
 
 function normalize(value: string | undefined, fallback: string): string {
   return (value && value.trim() ? value : fallback).replace(/\/+$/, '')

@@ -74,8 +74,9 @@ npm ci
 npm run dev
 ```
 
-Dev-сервер: `http://localhost:5173` (слушает `0.0.0.0`). При открытии UI сам
-делает dev-login за клиента `2000000020` и загружает дашборд.
+Dev-сервер: `http://localhost:5173` (слушает `0.0.0.0`, поэтому доступен и по
+LAN-IP машины). При открытии UI сам делает dev-login за клиента `2000000020`
+и загружает дашборд.
 
 Проверка, что бэкенды живы:
 
@@ -87,12 +88,14 @@ curl http://localhost:5000/health
 
 ## Переменные окружения
 
-Оба адреса необязательны: в `src/api.ts` стоят те же значения по умолчанию.
+Оба адреса необязательны. Если они не заданы, `src/api.ts` берёт хост из
+`window.location.hostname`, то есть по умолчанию это `localhost`, а при открытии
+UI по LAN-IP — тот же LAN-IP.
 
 | Переменная | По умолчанию | Назначение |
 |---|---|---|
-| `VITE_GATEWAY_URL` | `http://localhost:5021` | REST кабинета, подтверждения, MCP |
-| `VITE_AGENT_URL` | `http://localhost:5000` | API чата |
+| `VITE_GATEWAY_URL` | `http://<хост UI>:5021` | REST кабинета, подтверждения, MCP |
+| `VITE_AGENT_URL` | `http://<хост UI>:5000` | API чата |
 
 Пример сборки под другой хост:
 
@@ -342,8 +345,9 @@ npm run preview   # предпросмотр dist, 0.0.0.0 (обычно :4173)
 
 Отдельных unit-тестов и линтера во фронтенде нет; типы проверяются в `build`.
 
-Для `vite preview` и собранного `dist` CORS уже настроен на gateway и agent
-(`http://localhost:5173`, `http://localhost:4173`).
+Для `vite preview` и собранного `dist` CORS уже настроен на gateway и agent:
+кроме `http://localhost:5173` и `http://localhost:4173` разрешены LAN-origin'ы
+(IP-хост, `*.local`).
 
 ## Ограничения
 

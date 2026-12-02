@@ -51,7 +51,10 @@ public partial class Program
         {
             var origins = configuration.GetSection("Cors:Origins").Get<string[]>()
                           ?? ["http://localhost:5173", "http://localhost:4173"];
-            policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
+            policy.SetIsOriginAllowed(origin =>
+                    origins.Contains(origin, StringComparer.OrdinalIgnoreCase)
+                    || IsLocalNetworkOrigin(origin))
+                  .AllowAnyHeader().AllowAnyMethod();
         }));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<ClientTokenService>();
@@ -104,6 +107,18 @@ public partial class Program
         app.MapMcp(HttpEndpoint).RequireAuthorization();
 
         app.Run();
+    }
+
+    /// <summary>
+    /// Разрешает CORS для UI, открытого по LAN-адресу: IP-хост, localhost или *.local.
+    /// Нужно, чтобы кабинет работал из локальной сети, а не только на самой машине.
+    /// </summary>
+    private static bool IsLocalNetworkOrigin(string origin)
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+        return uri.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6
+               || uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+               || uri.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase);
     }
 
     private static ValueTask<ListToolsResult> ListToolsAsync(

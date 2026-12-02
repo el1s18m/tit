@@ -9,6 +9,10 @@ set "GATEWAY=http://localhost:5021"
 set "AGENT=http://localhost:5000"
 set "UI=http://localhost:5173"
 
+rem Адрес, по которому UI доступен из локальной сети (если удалось определить).
+set "UI_LAN="
+for /f "delims=" %%i in ('powershell -NoProfile -Command "$list = Get-NetIPAddress -AddressFamily IPv4; $found = ''; foreach ($a in $list) { if ($a.PrefixOrigin -eq 'Dhcp' -and $a.IPAddress -notlike '169.254.*') { $found = $a.IPAddress; break } }; if ($found -eq '') { foreach ($a in $list) { if ($a.IPAddress -notlike '127.*' -and $a.IPAddress -notlike '169.254.*' -and $a.InterfaceAlias -notmatch 'vEthernet|VirtualBox|VMware|Hyper-V|Loopback|Bluetooth|Tailscale') { $found = $a.IPAddress; break } } }; if ($found -ne '') { 'http://' + $found + ':5173' }"') do set "UI_LAN=%%i"
+
 where curl.exe >nul 2>&1
 if errorlevel 1 (
     echo [!] Не найден curl.exe — он нужен для проверки, что сервисы поднялись.
@@ -89,9 +93,14 @@ echo.
 echo ============================================================
 echo  Всё запущено
 echo    UI:       %UI%
+if defined UI_LAN echo    UI (LAN): %UI_LAN%
 echo    Gateway:  %GATEWAY%
 echo    Agent:    %AGENT%
 echo    Bank:     %BANK%
+echo.
+echo  UI слушает 0.0.0.0:5173 — его можно открыть с другого устройства
+echo  в той же сети по адресу UI (LAN) выше (если он определился).
+echo  Все API тоже слушают 0.0.0.0, а CORS разрешает LAN-адреса.
 echo.
 echo  LLM не запускается этим скриптом. Запустите сервер модели
 echo  отдельно; агент берёт адрес из Agent:Llm:* в
