@@ -155,14 +155,42 @@ public static class ResultInterpreter
             case "reports.forecast":
             {
                 var currency = S(data, "currency") ?? "";
-                resultText = $"прогноз остатка через {S(data, "months")} мес.: {S(data, "projected")} {currency}";
-                facts.Add(new ExplanationFact($"Текущий остаток на счёте {S(data, "account")}: {S(data, "balance")} {currency}.", source));
+                var horizon = data?["horizon"];
+                resultText = S(data, "verdict")
+                    ?? $"прогноз остатка на {S(horizon, "to")}: {S(data, "projected")} {currency}";
+                facts.Add(new ExplanationFact(
+                    $"Остаток на счёте {S(data, "account")} на {S(data, "asOf") ?? "сегодня"}: {S(data, "balance")} {currency}.", source));
                 if (S(data, "basis") is { } basis)
                     facts.Add(new ExplanationFact(basis, source));
-                calculations.Add(
-                    $"Средний отток в месяц = {S(data, "outflowTotal") ?? "сумма платежей"} / {S(data, "historyMonths") ?? "3"} = {S(data, "historyAvg")} {currency}");
-                calculations.Add(
-                    $"Прогноз через {S(data, "months")} мес. = {S(data, "formula") ?? $"{S(data, "balance")} − {S(data, "historyAvg")} × {S(data, "months")} = {S(data, "projected")}"} {currency}");
+
+                foreach (var item in (data?["upcoming"]?["items"] as JsonArray ?? []).OfType<JsonObject>())
+                {
+                    var what = S(item, "description") is { } d ? $" ({d})" : "";
+                    if (S(item, "source") == "user")
+                        assumptions.Add(new ExplanationAssumption(
+                            $"Учтён платёж, который назвали вы: {S(item, "amount")} {currency}{what}.", false, null));
+                    else
+                        facts.Add(new ExplanationFact(
+                            $"Ещё не отправлен и вычтен из остатка: документ №{S(item, "id")}{what} на {S(item, "amount")} {currency}, статус «{S(item, "status")}».",
+                            source));
+                }
+
+                foreach (var item in (data?["expectedIncome"]?["items"] as JsonArray ?? []).OfType<JsonObject>())
+                {
+                    var what = S(item, "description") is { } d ? $" ({d})" : "";
+                    assumptions.Add(new ExplanationAssumption(
+                        $"Учтено поступление, которое назвали вы: {S(item, "amount")} {currency}{what}.", true,
+                        "Если деньги не придут к сроку, остаток будет меньше на эту сумму."));
+                }
+
+                if (data?["calculations"] is JsonArray lines && lines.Count > 0)
+                {
+                    calculations.AddRange(lines.Select(n => n?.GetValue<string>()).OfType<string>());
+                }
+                else
+                {
+                    calculations.Add($"Прогноз остатка = {S(data, "formula") ?? S(data, "projected")} {currency}");
+                }
 
                 foreach (var a in (data?["assumptions"] as JsonArray ?? []).Select(n => n?.GetValue<string>()).OfType<string>())
                 {
@@ -170,11 +198,18 @@ public static class ResultInterpreter
                         "Это допущение, а не факт из банка: если оно не выполнится, фактический остаток будет другим."));
                 }
 
-                foreach (var g in (data?["gaps"] as JsonArray ?? []).Select(n => n?.GetValue<string>()).OfType<string>())
+                foreach (var g in data?["gaps"] as JsonArray ?? [])
                 {
-                    gaps.Add(new ExplanationGap("no_data", g,
-                        "Прогноз может отличаться от реального остатка на величину неучтённых сумм.",
-                        "Если знаете ожидаемые поступления или списания, назовите их — я учту их в расчёте."));
+                    if (g is JsonObject gap)
+                        gaps.Add(new ExplanationGap(
+                            S(gap, "kind") ?? "no_data",
+                            S(gap, "what") ?? "",
+                            S(gap, "impact") ?? "Прогноз может отличаться от реального остатка на величину неучтённых сумм.",
+                            S(gap, "suggestion")));
+                    else if (g?.GetValue<string>() is { } text)
+                        gaps.Add(new ExplanationGap("no_data", text,
+                            "Прогноз может отличаться от реального остатка на величину неучтённых сумм.",
+                            "Если знаете ожидаемые поступления или списания, назовите их — я учту их в расчёте."));
                 }
                 break;
             }
@@ -287,7 +322,9 @@ public static class ResultInterpreter
         "accounts.get_balance" => $"Запросил остаток по счёту {Str(args, "account")}",
         "client.get" => "Запросил профиль клиента и список счетов",
         "finance.calculate" => $"Посчитал {Str(args, "expression")}",
-        "reports.forecast" => $"Построил прогноз остатка по счёту {Str(args, "account")} на {Int(args, "months")} мес.",
+        "reports.forecast" => $"Построил прогноз остатка по счёту {Str(args, "account")} " + (Int(args, "days") is { } days
+            ? $"на {days} дн."
+            : Int(args, "months") is { } months ? $"на {months} мес." : "до конца месяца"),
         "drafts.create" => Int(args, "sourceDocumentId") is { } src
             ? $"Создал черновик платежа на основе документа №{src}"
             : "Создал черновик платежа",

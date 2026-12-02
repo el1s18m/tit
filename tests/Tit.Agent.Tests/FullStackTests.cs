@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tit.Agent.Llm;
 using Tit.ToolGateway.Bank;
+using Tit.ToolGateway.Tools;
 
 namespace Tit.Agent.Tests;
 
@@ -24,6 +25,14 @@ public sealed partial class FullStackTests : IDisposable
     private readonly WebApplicationFactory<global::Program> _bank;
     private readonly WebApplicationFactory<Tit.ToolGateway.Program> _gateway;
     private readonly WebApplicationFactory<Tit.Agent.Program> _agent;
+
+    private static readonly FixedClock ForecastDay = new(new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero));
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    }
 
     public FullStackTests()
     {
@@ -42,6 +51,10 @@ public sealed partial class FullStackTests : IDisposable
             {
                 services.RemoveAll<IBankApiClient>();
                 services.AddSingleton<IBankApiClient>(new HttpBankApiClient(bankHttp));
+                // The forecast is pinned to 02.12.2026 so the fixture history (November 2026) stays in its window.
+                var forecast = services.Single(d => d.ServiceType == typeof(ITool) && d.ImplementationType == typeof(ReportsForecastTool));
+                services.Remove(forecast);
+                services.AddSingleton<ITool>(sp => new ReportsForecastTool(sp.GetRequiredService<IBankApiClient>(), ForecastDay));
             });
         });
         var gatewayBase = _gateway.CreateClient().BaseAddress!;
@@ -63,6 +76,10 @@ public sealed partial class FullStackTests : IDisposable
 
         public Task<ChatResponse> CompleteAsync(ChatRequest request, CancellationToken ct)
         {
+            // Forecast questions go through the offline rule planner, as in a demo without an LLM.
+            if (request.Messages.Last(m => m.Role == "user").Content.Contains("хватит"))
+                return new RulePlanner().CompleteAsync(request, ct);
+
             var last = request.Messages[^1];
             if (last.Role == "user")
                 _round = 0;
@@ -97,9 +114,9 @@ public sealed partial class FullStackTests : IDisposable
         return client;
     }
 
-    private async Task<JsonNode> Say(string text)
+    private async Task<JsonNode> Say(string text, string session = "e2e")
     {
-        var response = await Agent().PostAsJsonAsync("/api/agent/v1/sessions/e2e/messages", new { text });
+        var response = await Agent().PostAsJsonAsync($"/api/agent/v1/sessions/{session}/messages", new { text });
         response.EnsureSuccessStatusCode();
         return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
     }
@@ -195,6 +212,49 @@ public sealed partial class FullStackTests : IDisposable
         Assert.Equal("api_error", gap["kind"]!.GetValue<string>());
         Assert.Contains("не могу назвать платежи", gap["impact"]!.GetValue<string>());
         Assert.Empty(why["facts"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Forecast_on_bank_fixtures_gives_a_verdict_with_formulas_and_explains_it()
+    {
+        var reply = await Say("хватит ли денег до конца месяца на счёте BY02BPSB30121962750139330010?");
+
+        var text = string.Join(" ", reply["blocks"]!.AsArray()
+            .Where(b => b!["type"]!.GetValue<string>() == "text")
+            .Select(b => b!["text"]!.GetValue<string>()));
+        Assert.Contains("Хватит до конца месяца: к 31.12.2026 на счёте ожидается около 16395.00 BYN.", text);
+
+        var why = Block(await Say("почему ты так решил?"), "explain")["explanation"]!;
+        var calculations = why["calculations"]!.AsArray().Select(c => c!.GetValue<string>()).ToArray();
+        Assert.Equal(
+        [
+            "Расход по счёту за 22 дн. (с 11.11.2026 по 02.12.2026) = 1250.00 + 3400.00 + 4200.00 = 8850.00 BYN",
+            "Ожидаемый регулярный расход за 29 дн. = 8850.00 × 29 / 30 = 8555.00 BYN",
+            "Прогноз остатка на 31.12.2026 = 24950.00 − 0.00 − 8555.00 = 16395.00 BYN — денег хватит"
+        ], calculations);
+        Assert.Contains(why["facts"]!.AsArray(), f => f!["text"]!.GetValue<string>().Contains("24950.00 BYN"));
+        Assert.Contains(why["facts"]!.AsArray(), f => f!["text"]!.GetValue<string>().Contains("Платежи с других счетов клиента (3)"));
+        Assert.Contains(why["gaps"]!.AsArray(), g => g!["what"]!.GetValue<string>().StartsWith("Поступления на счёт не учтены"));
+        Assert.All(why["assumptions"]!.AsArray(), a => Assert.True(a!["fragile"]!.GetValue<bool>()));
+    }
+
+    [Fact]
+    public async Task Forecast_counts_a_draft_waiting_for_confirmation_as_an_upcoming_debit()
+    {
+        var draft = await Say("оплати ООО Бета 3400 как в прошлый раз");
+        Assert.Equal("AWAIT_CONFIRM", draft["state"]!.GetValue<string>());
+
+        // The draft waits for the human in the first session; the question is asked in a second one.
+        var reply = await Say("хватит ли денег до конца месяца на счёте BY02BPSB30121962750139330010?", "e2e-forecast");
+        var text = string.Join(" ", reply["blocks"]!.AsArray()
+            .Where(b => b!["type"]!.GetValue<string>() == "text")
+            .Select(b => b!["text"]!.GetValue<string>()));
+        Assert.Contains("около 12995.00 BYN", text);
+
+        var why = Block(await Say("почему ты так решил?", "e2e-forecast"), "explain")["explanation"]!;
+        Assert.Contains(why["calculations"]!.AsArray(), c => c!.GetValue<string>() == "Подготовленные и запланированные списания = 3400.00 BYN");
+        Assert.Contains(why["facts"]!.AsArray(), f => f!["text"]!.GetValue<string>().Contains("Ещё не отправлен и вычтен из остатка")
+                                                      && f["text"]!.GetValue<string>().Contains("ООО Бета"));
     }
 
     public void Dispose()

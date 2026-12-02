@@ -51,6 +51,13 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    // Tool results go to the model as readable text: Cyrillic is not escaped to unicode sequences,
+    // which keeps long results (forecast, document lists) inside the untrusted-content size cap.
+    private static readonly JsonSerializerOptions ToolMessageJson = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
     public async Task<TurnResult> RunAsync(AgentSession session, string userText, CancellationToken ct)
     {
         var blocks = new List<TurnBlock>();
@@ -264,7 +271,7 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                         Message = ErrorExplainer.UserMessage(call.Name, error)
                     }));
                     session.Messages.Add(new ChatMessage("tool",
-                        UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result)),
+                        UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result, ToolMessageJson)),
                         ToolCallId: call.Id, Name: call.Name));
                     continue;
                 }
@@ -273,7 +280,7 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                 AddResultBlocks(call.Name, result, blocks);
 
                 session.Messages.Add(new ChatMessage("tool",
-                    UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result)),
+                    UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result, ToolMessageJson)),
                     ToolCallId: call.Id, Name: call.Name));
             }
 

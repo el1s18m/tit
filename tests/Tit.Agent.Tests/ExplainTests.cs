@@ -102,31 +102,49 @@ public sealed class ExplainTests
     {
         var tools = new MapToolClient();
         tools.Results["reports.forecast"] = () => MapToolClient.Ok($$"""
-            {"account":"{{Account}}","currency":"BYN","balance":"24950.00","historyAvg":"3000.00",
-             "projected":"21950.00","months":1,"historyMonths":3,"documentsCount":4,"outflowTotal":"9000.00",
-             "formula":"24950.00 − 3000.00 × 1 = 21950.00",
-             "basis":"Средний отток посчитан по 4 платёжным документам клиента на сумму 9000.00.",
-             "gaps":["Поступления на счёт не учтены: в API банка нет выписки по зачислениям."],
-             "assumptions":["Прогноз линейный: текущий остаток минус средний отток за каждый месяц."]}
+            {"account":"{{Account}}","currency":"BYN","asOf":"02.12.2026","balance":"24950.00",
+             "verdict":"Хватит до конца месяца: к 31.12.2026 на счёте ожидается около 14395.00 BYN.",
+             "enough":true,"projected":"14395.00","projectedKnownOnly":"22950.00",
+             "horizon":{"to":"31.12.2026","days":29,"label":"до конца месяца"},
+             "calculations":[
+               "Расход по счёту за 22 дн. (с 11.11.2026 по 02.12.2026) = 1250.00 + 3400.00 + 4200.00 = 8850.00 BYN",
+               "Ожидаемый регулярный расход за 29 дн. = 8850.00 × 29 / 30 = 8555.00 BYN",
+               "Подготовленные и запланированные списания = 2000.00 + 500.00 = 2500.00 BYN",
+               "Прогноз остатка на 31.12.2026 = 24950.00 − 2500.00 − 8555.00 = 13895.00 BYN — денег хватит"],
+             "upcoming":{"total":"2500.00","items":[
+               {"id":20095200,"date":"01.12.2026","amount":"2000.00","description":"ООО Альфа","status":"Готов к подписанию","source":"bank"},
+               {"amount":"500.00","description":"аренда","source":"user"}]},
+             "expectedIncome":{"total":"0.00","items":[]},
+             "basis":"Средний расход посчитан по 3 исполненным платежам с этого счёта за последние 90 дней на сумму 8850.00 BYN.",
+             "gaps":[{"kind":"no_data","what":"Поступления на счёт не учтены: в API банка нет выписки по зачислениям.",
+                      "impact":"Если до конца срока придут деньги, фактический остаток будет больше прогноза.",
+                      "suggestion":"Назовите ожидаемые поступления — я пересчитаю прогноз с ними."},
+                     {"kind":"incomplete","what":"История платежей по счёту есть только за 22 дн.","impact":"Средний расход менее надёжен."}],
+             "assumptions":["Траты в ближайшие дни будут в среднем такими же, как в последние 30 дн."]}
             """);
         var loop = new ToolLoop(new ScriptModel(
-            ScriptModel.Call("reports.forecast", new { account = Account, months = 1 }),
-            ScriptModel.Say("Денег хватит: прогноз 21950.00 BYN.")), tools);
+            ScriptModel.Call("reports.forecast", new { account = Account }),
+            ScriptModel.Say("Денег хватит.")), tools);
         var session = Session();
 
         await loop.RunAsync(session, "хватит ли денег до конца месяца?", default);
         var why = await AskWhy(loop, session);
 
         Assert.StartsWith("Прогноз посчитан", why.Summary);
-        Assert.Contains(why.Facts, f => f.Text.Contains("24950.00 BYN"));
-        Assert.Contains(why.Facts, f => f.Text.Contains("4 платёжным документам"));
-        Assert.Contains(why.Calculations, c => c.Contains("9000.00 / 3 = 3000.00"));
-        Assert.Contains(why.Calculations, c => c.Contains("24950.00 − 3000.00 × 1 = 21950.00"));
-        var assumption = Assert.Single(why.Assumptions);
-        Assert.True(assumption.Fragile);
-        Assert.NotNull(assumption.Warning);
-        Assert.Contains(why.Gaps, g => g.Kind == "no_data" && g.What.Contains("Поступления") && g.Impact.Length > 0);
-        Assert.DoesNotContain(why.Facts, f => f.Text.Contains("линейный"));
+        Assert.Contains("13895.00 BYN — денег хватит", why.Summary);
+        Assert.Contains(why.Steps, s => s.Action.Contains("до конца месяца") && s.Result.StartsWith("Хватит до конца месяца"));
+        Assert.Contains(why.Facts, f => f.Text.Contains("24950.00 BYN") && f.Text.Contains("02.12.2026"));
+        Assert.Contains(why.Facts, f => f.Text.Contains("3 исполненным платежам"));
+        Assert.Contains(why.Facts, f => f.Text.Contains("№20095200") && f.Text.Contains("2000.00 BYN") && f.Text.Contains("Готов к подписанию"));
+        Assert.DoesNotContain(why.Facts, f => f.Text.Contains("аренда"));
+        Assert.Contains(why.Assumptions, a => a.Text.Contains("назвали вы: 500.00 BYN (аренда)") && !a.Fragile);
+        Assert.Contains(why.Calculations, c => c.Contains("8850.00 × 29 / 30 = 8555.00"));
+        Assert.Equal(4, why.Calculations.Count);
+        var fragile = Assert.Single(why.Assumptions, a => a.Fragile);
+        Assert.NotNull(fragile.Warning);
+        Assert.Contains(why.Gaps, g => g.Kind == "no_data" && g.What.Contains("Поступления") && g.Suggestion!.Contains("пересчитаю"));
+        Assert.Contains(why.Gaps, g => g.Kind == "incomplete" && g.Impact == "Средний расход менее надёжен.");
+        Assert.DoesNotContain(why.Facts, f => f.Text.Contains("в среднем такими же"));
     }
 
     [Fact]
