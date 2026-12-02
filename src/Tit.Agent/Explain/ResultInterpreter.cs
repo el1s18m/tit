@@ -67,6 +67,7 @@ public static class ResultInterpreter
         ExplanationConfirmation? confirmation = null;
         var status = "ok";
         string resultText;
+        string? customerResult = null;
 
         switch (tool)
         {
@@ -85,7 +86,7 @@ public static class ResultInterpreter
                 }
                 else
                 {
-                    resultText = $"найдено документов: {count}";
+                    resultText = customerResult = $"найдено документов: {count}";
                     foreach (var item in items.Take(MaxListedDocuments))
                         facts.Add(new ExplanationFact(DescribeDocument(item), source));
                     if (count > MaxListedDocuments)
@@ -121,7 +122,7 @@ public static class ResultInterpreter
                 }
                 else
                 {
-                    resultText = $"найдено контрагентов: {items.Count}";
+                    resultText = customerResult = $"найдено контрагентов: {items.Count}";
                     foreach (var item in items.Take(MaxListedDocuments))
                     {
                         facts.Add(new ExplanationFact(
@@ -142,6 +143,7 @@ public static class ResultInterpreter
             {
                 var account = S(data, "accountNumber") ?? Str(args, "account");
                 var currency = S(data?["currency"], "alphaCode") ?? "";
+                customerResult = MoneyResult(data, "balance", currency);
                 resultText = $"остаток {S(data, "balance")} {currency}".TrimEnd();
                 facts.Add(new ExplanationFact($"Остаток на счёте {account}: {S(data, "balance")} {currency}.".Replace(" .", "."), source));
                 break;
@@ -150,7 +152,7 @@ public static class ResultInterpreter
             case "client.get":
             {
                 var accounts = (data?["accounts"] as JsonArray)?.Select(a => a?.GetValue<string>()).ToArray() ?? [];
-                resultText = $"счетов: {accounts.Length}";
+                resultText = customerResult = $"счетов: {accounts.Length}";
                 facts.Add(new ExplanationFact(
                     $"Клиент {S(data, "name")}, УНП {S(data, "unp")}; счета: {(accounts.Length == 0 ? "нет" : string.Join(", ", accounts))}.",
                     source));
@@ -168,6 +170,7 @@ public static class ResultInterpreter
             case "reports.forecast":
             {
                 var currency = S(data, "currency") ?? "";
+                customerResult = MoneyResult(data, "projected", currency);
                 var horizon = data?["horizon"];
                 resultText = S(data, "verdict")
                     ?? $"прогноз остатка на {S(horizon, "to")}: {S(data, "projected")} {currency}";
@@ -316,7 +319,17 @@ public static class ResultInterpreter
         return new TraceStep(
             status == "confirmation" ? "confirmation" : "tool",
             tool, ActionOf(tool, args), resultText, status, requestId,
-            facts, calculations, assumptions, gaps, confirmation);
+            facts, calculations, assumptions, gaps, confirmation) { CustomerResult = customerResult };
+    }
+
+    private static string? MoneyResult(JsonNode? data, string key, string currency)
+    {
+        if (currency.Length != 3 || !currency.All(c => c is >= 'A' and <= 'Z') ||
+            !decimal.TryParse(S(data, key), NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture, out var amount))
+            return null;
+
+        return $"{amount.ToString("N2", CultureInfo.GetCultureInfo("ru-RU"))} {currency}";
     }
 
     public static ExplanationConfirmation ConfirmationOf(string status, JsonNode? data)

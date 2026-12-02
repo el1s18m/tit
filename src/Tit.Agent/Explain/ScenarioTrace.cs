@@ -23,6 +23,8 @@ public sealed record TraceStep(
     IReadOnlyList<ExplanationGap> Gaps,
     ExplanationConfirmation? Confirmation = null)
 {
+    public string? CustomerResult { get; init; }
+
     public string? Source => Tool is null
         ? null
         : RequestId is null ? $"API: {Tool}" : $"API: {Tool}, запрос {Short(RequestId)}";

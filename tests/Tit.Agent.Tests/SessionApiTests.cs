@@ -168,12 +168,14 @@ public sealed class SessionApiTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Await_confirm_when_model_requests_payment()
+    [Theory]
+    [InlineData("")]
+    [InlineData("?view=customer")]
+    public async Task Await_confirm_when_model_requests_payment(string view)
     {
         using var host = new AgentHost(new ConfirmModel(), new ConfirmToolClient());
         var response = await Client(host).PostAsJsonAsync(
-            "/api/agent/v1/sessions/s1/messages", new { text = "подготовь платёж ООО Бета 3400" });
+            "/api/agent/v1/sessions/s1/messages" + view, new { text = "подготовь платёж ООО Бета 3400" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -192,7 +194,10 @@ public sealed class SessionApiTests
         Assert.Equal("ООО Бета",
             document.GetProperty("counterparty").GetProperty("name").GetString());
 
-        Assert.Contains(blocks, b => b.GetProperty("type").GetString() == "draft");
+        if (view == "?view=customer")
+            Assert.Single(blocks);
+        else
+            Assert.Contains(blocks, b => b.GetProperty("type").GetString() == "draft");
     }
 
     [Fact]

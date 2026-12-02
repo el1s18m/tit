@@ -27,7 +27,7 @@ public static class ExplanationBuilder
             foreach (var step in turn.Steps)
             {
                 number++;
-                steps.Add(new ExplanationStep(number, step.Action, step.Result, step.Status, step.Source));
+                steps.Add(new ExplanationStep(number, step.Action, step.Result, step.Status, step.Source) { Operation = step.Tool, CustomerResult = step.CustomerResult });
                 if (step.Status is "ok" or "confirmation" && step.Facts.Count > 0)
                     okSteps.Add(number);
 
