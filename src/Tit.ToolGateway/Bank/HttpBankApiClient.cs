@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Tit.Bank.Contracts;
+using Tit.ToolContracts;
 
 namespace Tit.ToolGateway.Bank;
 
@@ -11,9 +12,13 @@ namespace Tit.ToolGateway.Bank;
 /// The only implementation that talks HTTP to <c>Tit.BankMock</c>. The user's JWT is
 /// forwarded untouched; every request carries a fresh <c>X-Request-ID</c>.
 /// </summary>
-public sealed class HttpBankApiClient(HttpClient http) : IBankApiClient
+public sealed class HttpBankApiClient(HttpClient http, TimeSpan? retryDelay = null) : IBankApiClient
 {
+    /// <summary>One request plus up to two automatic repeats of an idempotent read.</summary>
+    public const int MaxAttempts = 3;
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private readonly TimeSpan _retryDelay = retryDelay ?? TimeSpan.FromMilliseconds(300);
 
     public async Task<ClientDto> GetClientAsync(long clientId, string token, CancellationToken ct)
     {
@@ -158,9 +163,60 @@ public sealed class HttpBankApiClient(HttpClient http) : IBankApiClient
         return message;
     }
 
+    /// <summary>
+    /// Sends an idempotent read. A transient failure (5xx, 408, 429, timeout, connection error) is retried
+    /// up to <see cref="MaxAttempts"/> attempts with a growing pause; every failed attempt is recorded in
+    /// <see cref="BankRetryLog"/>. Writes (create, patch) and the signature never come through here and never retry.
+    /// </summary>
     private async Task<HttpResponseMessage> SendAsync(
-        HttpMethod method, string uri, string token, CancellationToken ct) =>
-        await http.SendAsync(NewRequest(method, uri, token), ct);
+        HttpMethod method, string uri, string token, CancellationToken ct)
+    {
+        var retry = method == HttpMethod.Get;
+        for (var attempt = 1; ; attempt++)
+        {
+            HttpResponseMessage response;
+            try
+            {
+                response = await http.SendAsync(NewRequest(method, uri, token), ct);
+            }
+            catch (Exception ex) when (retry && attempt < MaxAttempts
+                                       && (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested)))
+            {
+                BankRetryLog.Record(new BankRetry(attempt, Operation(method, uri),
+                    ex is TaskCanceledException ? "банк не ответил вовремя" : "нет соединения с банком", null, null));
+                await Task.Delay(_retryDelay * attempt, ct);
+                continue;
+            }
+
+            if (!retry || attempt >= MaxAttempts || !IsTransient(response.StatusCode))
+                return response;
+
+            var requestId = response.Headers.TryGetValues("X-Request-ID", out var ids) ? ids.FirstOrDefault() : null;
+            string reason;
+            try
+            {
+                var error = await response.Content.ReadFromJsonAsync<ErrorDto>(Json, ct);
+                reason = error?.Message ?? $"{(int)response.StatusCode} {response.ReasonPhrase}";
+            }
+            catch
+            {
+                reason = $"{(int)response.StatusCode} {response.ReasonPhrase}";
+            }
+
+            BankRetryLog.Record(new BankRetry(attempt, Operation(method, uri), reason, (int)response.StatusCode, requestId));
+            response.Dispose();
+            await Task.Delay(_retryDelay * attempt, ct);
+        }
+    }
+
+    private static bool IsTransient(HttpStatusCode status) =>
+        (int)status >= 500 || status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests;
+
+    private static string Operation(HttpMethod method, string uri)
+    {
+        var path = uri.Split('?')[0];
+        return $"{method.Method} {path}";
+    }
 
     private async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken ct)
     {

@@ -113,9 +113,9 @@ public sealed class ToolRegistryTests
             new FakeTool("confirmations.get_status", SideEffect.Read),
             new FakeTool("client.get", SideEffect.Read));
 
-        Assert.Equal(8, registry.List("IDLE").Count);
+        Assert.Equal(9, registry.List("IDLE").Count);
         Assert.Contains(registry.List("IDLE"), d => d.Name == "documents.save");
-        Assert.DoesNotContain(registry.List("IDLE"), d => d.Name == "client.get");
+        Assert.Contains(registry.List("IDLE"), d => d.Name == "client.get");
         Assert.Contains(registry.List("PREPARE"), d => d.Name == "client.get");
         Assert.Equal(9, registry.List("PREPARE").Count);
         Assert.Equal(10, registry.List(ExposurePolicy.Draft).Count);

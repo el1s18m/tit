@@ -36,6 +36,13 @@ public static class ResultInterpreter
         {
             var error = result.Error ?? new ToolError("BANK_ERROR", "Неизвестная ошибка.", false);
             var gap = ErrorExplainer.Gap(tool, error);
+            if (result.Meta?.Retries is { Count: > 0 } failedRetries)
+            {
+                gap = gap with
+                {
+                    What = $"{gap.What} Запрос повторялся автоматически: {Attempts(failedRetries.Count + 1)} подряд завершились ошибкой ({Reasons(failedRetries)})."
+                };
+            }
             return new TraceStep(
                 gap.Kind == "refused" ? "refused" : "tool",
                 tool,
@@ -250,6 +257,30 @@ public static class ResultInterpreter
                 resultText = $"запрошено ваше подтверждение (действует до {expires})";
                 status = "confirmation";
                 facts.Add(new ExplanationFact($"Предъявленные реквизиты: {DescribeDocumentRequisites(document)}.", source));
+
+                var check = data?["balanceCheck"];
+                switch (S(check, "status"))
+                {
+                    case "ok" or "tight" or "insufficient":
+                        facts.Add(new ExplanationFact(
+                            $"Остаток на счёте списания {S(check, "account")}: {S(check, "balance")} {S(check, "currency")}.", source));
+                        calculations.Add($"Остаток после платежа = {S(check, "formula")} {S(check, "currency")}" +
+                                         (S(check?["otherPending"], "count") is { } n && n != "0"
+                                             ? $" (вычтены ещё {n} подготовленных, но не отправленных платежа с этого счёта)"
+                                             : ""));
+                        if (S(check, "status") != "ok")
+                            assumptions.Add(new ExplanationAssumption(
+                                "Платёж подготовлен, несмотря на нехватку денег: решение за вами, я только предупреждаю.", true,
+                                S(check, "text")));
+                        break;
+                    case "unavailable":
+                        gaps.Add(new ExplanationGap("api_error",
+                            S(check, "text") ?? "Остаток счёта списания проверить не удалось.",
+                            "Не могу гарантировать, что денег на счёте хватает на этот платёж.",
+                            "Проверьте остаток в кабинете перед тем, как подтверждать."));
+                        break;
+                }
+
                 confirmation = new ExplanationConfirmation("PENDING",
                     $"Черновик №{S(data, "draftId")} подготовлен, полные реквизиты показаны. Платёж не отправлен и не будет отправлен без вашего явного «Подписать». Срок решения — до {expires}; молчание означает отказ.",
                     S(data, "auditId"));
@@ -268,6 +299,12 @@ public static class ResultInterpreter
             default:
                 resultText = "данные получены";
                 break;
+        }
+
+        if (result.Meta?.Retries is { Count: > 0 } retries)
+        {
+            resultText += $" (с {retries.Count + 1}-й попытки)";
+            facts.Insert(0, new ExplanationFact(RetryText(retries), source));
         }
 
         return new TraceStep(
@@ -432,6 +469,22 @@ public static class ResultInterpreter
             : iso;
 
     private static string Short(string id) => id.Length > 8 ? id[..8] : id;
+
+    /// <summary>"Банк ответил ошибкой, запрос повторён, ответ получен" — said once, in plain words.</summary>
+    public static string RetryText(IReadOnlyList<BankRetry> retries)
+    {
+        var first = retries[0];
+        var repeats = retries.Count == 1 ? "запрос повторён автоматически" : $"запрос повторялся автоматически ({retries.Count} раза)";
+        return $"Первая попытка обращения к банку завершилась ошибкой ({Reasons(retries)}); {repeats}, и банк ответил успешно. " +
+               $"Данные взяты из успешного ответа ({first.Operation}).";
+    }
+
+    private static string Reasons(IReadOnlyList<BankRetry> retries) =>
+        string.Join("; ", retries
+            .Select(r => r.Status is { } code ? $"{code}: {r.Reason}" : r.Reason)
+            .Distinct());
+
+    private static string Attempts(int n) => n is >= 2 and <= 4 ? $"{n} попытки" : $"{n} попыток";
 
     internal static string? S(JsonNode? node, string key)
     {

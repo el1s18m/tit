@@ -15,7 +15,14 @@ public sealed record ConfirmBlock(
     string TokenId,
     DateTimeOffset ExpiresAt,
     DocumentView Document,
-    bool RequiresExplicit = true);
+    bool RequiresExplicit = true,
+    BalanceNote? Balance = null);
+
+/// <summary>
+/// Balance of the debit account against this payment (and other prepared ones), computed by the gateway.
+/// Status: ok | tight | insufficient | unavailable. A warning for the human, never a block.
+/// </summary>
+public sealed record BalanceNote(string Status, string Text, string? Formula = null);
 
 /// <summary>
 /// A UI block. Fields are explicit instead of one untyped <c>data</c> bag, so the
@@ -194,6 +201,8 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
             if (text is not null)
             {
                 blocks.Add(new TurnBlock("text", text));
+                if (response.Choices is { Count: > 0 } choices)
+                    blocks.Add(new TurnBlock("choices", Items: choices));
                 session.Messages.Add(new ChatMessage("assistant", text, response.ToolCalls));
                 turn.FinalAnswer = text;
             }
@@ -237,7 +246,8 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                                 $"Инструмент «{call.Name}» отсутствует в активном наборе.",
                                 false,
                                 ToolMeta.Create(Guid.NewGuid().ToString("N"))))),
-                        ToolCallId: call.Id, Name: call.Name));
+                        ToolCallId: call.Id, Name: call.Name,
+                        Result: ToolResult.FailResult("TOOL_NOT_ALLOWED", $"Инструмент «{call.Name}» отсутствует в активном наборе.", false, ToolMeta.Create("agent"))));
                     return false;
                 }
 
@@ -272,8 +282,15 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                     }));
                     session.Messages.Add(new ChatMessage("tool",
                         UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result, ToolMessageJson)),
-                        ToolCallId: call.Id, Name: call.Name));
+                        ToolCallId: call.Id, Name: call.Name, Result: result));
                     continue;
+                }
+
+                if (result.Meta?.Retries is { Count: > 0 } retries)
+                {
+                    trace.Add($"BANK_RETRIED:{call.Name}:{retries.Count}");
+                    blocks.Add(new TurnBlock("text",
+                        $"Банк ответил ошибкой ({retries[0].Status?.ToString() ?? retries[0].Reason}), запрос повторён автоматически — данные получены. Подробности — по кнопке «Почему так?»."));
                 }
 
                 ApplyTransition(call.Name, session, result, blocks, trace);
@@ -281,7 +298,7 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
 
                 session.Messages.Add(new ChatMessage("tool",
                     UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result, ToolMessageJson)),
-                    ToolCallId: call.Id, Name: call.Name));
+                    ToolCallId: call.Id, Name: call.Name, Result: result));
             }
 
             if (calledTool && round + 1 >= MaxSteps)
@@ -501,11 +518,18 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
 
             if (document is not null)
             {
+                var check = result.Data["balanceCheck"];
+                var balance = check?["status"]?.GetValue<string>() is { } balanceStatus
+                    ? new BalanceNote(balanceStatus, check["text"]?.GetValue<string>() ?? "", check["formula"]?.GetValue<string>())
+                    : null;
+
                 blocks.Add(new TurnBlock("text", ConfirmNotice));
+                if (balance is { Status: not "ok" })
+                    blocks.Add(new TurnBlock("text", balance.Text));
                 blocks.Add(new TurnBlock("draft",
                     Draft: new DraftView(draftId, state, document)));
                 blocks.Add(new TurnBlock("confirm",
-                    Confirm: new ConfirmBlock(tokenId, expiresAt, document)));
+                    Confirm: new ConfirmBlock(tokenId, expiresAt, document, Balance: balance)));
             }
             else
             {

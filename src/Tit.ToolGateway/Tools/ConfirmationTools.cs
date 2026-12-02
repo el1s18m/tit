@@ -58,6 +58,7 @@ public sealed class ConfirmRequestPaymentTool(
         store.Update(awaiting);
 
         var token = await service.IssueAsync(awaiting, ctx);
+        var balanceCheck = await BalanceCheck.RunAsync(bank, ctx, draftId, attributes, ct);
 
         return Ok(new
         {
@@ -68,6 +69,7 @@ public sealed class ConfirmRequestPaymentTool(
             draftHash = token.DraftHash,
             auditId = token.IssuedAuditId,
             document = CabinetService.ToView(document),
+            balanceCheck,
             notice = "Черновик платежа подготовлен. Платёж будет отправлен только после явного подтверждения пользователем."
         }, meta);
     }

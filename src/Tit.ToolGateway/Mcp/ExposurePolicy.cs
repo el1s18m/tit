@@ -25,13 +25,13 @@ public sealed class ExposurePolicy
         "finance.calculate",
         "reports.forecast",
         "drafts.create",
-        "documents.save"
-    };
-
-    private static readonly HashSet<string> PrepareSet = new(Core, StringComparer.Ordinal)
-    {
+        "documents.save",
+        // Read-only profile of the caller: the list of accounts is needed to pick a debit
+        // account for a balance or a forecast when the user did not name one.
         "client.get"
     };
+
+    private static readonly HashSet<string> PrepareSet = new(Core, StringComparer.Ordinal);
 
     private static readonly HashSet<string> DraftSet = new(StringComparer.Ordinal)
     {

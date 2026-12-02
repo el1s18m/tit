@@ -283,3 +283,6 @@ dialog{inline-size:min(475px,calc(100% - 24px));max-inline-size:calc(100% - 24px
 .message .decided.expired{color:#a1272b}
 .chat-tools{border-top:1px solid var(--line);padding:7px 11px;display:flex;justify-content:flex-end}
 .chat-tools .secondary{min-height:30px;padding:4px 10px;font-size:.76rem}
+
+.message .confirm-balance{margin:8px 0 0;padding:6px 8px;border-radius:6px;font-size:.78rem;background:#eef6f5;color:#1f5f5a}
+.message .confirm-balance.balance-tight,.message .confirm-balance.balance-insufficient,.message .confirm-balance.balance-unavailable{background:#fff4e5;color:#8a4b00;border:1px solid #f5c27a}

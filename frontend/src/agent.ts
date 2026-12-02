@@ -18,6 +18,8 @@ export interface ConfirmBlock {
   expiresAt: string
   document: DocumentView
   requiresExplicit: boolean
+  /** Debit account balance vs this payment, computed by the gateway: ok | tight | insufficient | unavailable. */
+  balance?: { status: string; text: string; formula?: string | null } | null
 }
 
 export interface ToolError {

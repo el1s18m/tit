@@ -172,7 +172,8 @@ public partial class Program
                     ok = envelope.Ok,
                     errorCode = envelope.Error?.Code,
                     errorMessage = envelope.Error?.Message,
-                    retryable = envelope.Error?.Retryable
+                    retryable = envelope.Error?.Retryable,
+                    bankRetries = envelope.Meta.Retries
                 });
         }
         catch

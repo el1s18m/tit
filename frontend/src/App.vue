@@ -677,6 +677,7 @@ async function decide(confirm: ConfirmBlock | null | undefined, decision: 'appro
                     <dt>Назначение</dt><dd>{{ block.confirm.document.purpose }}</dd>
                     <dt>Счёт списания</dt><dd>{{ block.confirm.document.debitAccount }}</dd>
                   </dl>
+                  <p v-if="block.confirm.balance" class="confirm-balance" :class="`balance-${block.confirm.balance.status}`" role="note">{{ block.confirm.balance.status === 'ok' ? '' : '⚠ ' }}{{ block.confirm.balance.text }}</p>
                   <p v-if="decided[block.confirm.tokenId]" class="decided" role="status">
                     {{ decisionText[decided[block.confirm.tokenId]!.status] ?? decided[block.confirm.tokenId]!.status }}
                     <small v-if="decided[block.confirm.tokenId]!.auditId">Журнал аудита, событие {{ decided[block.confirm.tokenId]!.auditId }}</small>

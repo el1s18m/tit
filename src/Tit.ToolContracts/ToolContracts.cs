@@ -25,7 +25,11 @@ public sealed record ToolDescriptor(
 /// <summary>Identity and credentials of the caller, resolved by the gateway from a validated JWT.</summary>
 public sealed record ToolContext(long ClientId, string SessionId, ClaimsPrincipal User, string AccessToken);
 
-public sealed record ToolMeta(string RequestId, bool Truncated, string CatalogVersion)
+/// <summary>One failed attempt of a bank call that the gateway retried automatically (idempotent reads only).</summary>
+public sealed record BankRetry(int Attempt, string Operation, string Reason, int? Status, string? BankRequestId);
+
+/// <param name="Retries">Failed attempts before the final answer of the bank, if any — so the explanation can say so.</param>
+public sealed record ToolMeta(string RequestId, bool Truncated, string CatalogVersion, IReadOnlyList<BankRetry>? Retries = null)
 {
     public const string DefaultCatalogVersion = "1.0";
 

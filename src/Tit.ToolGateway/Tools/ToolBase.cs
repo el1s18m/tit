@@ -27,14 +27,21 @@ public abstract class ToolBase : ITool
         if (errors.Count > 0)
             return ToolResult.FailResult("INVALID_ARGUMENTS", string.Join("; ", errors), false, meta);
 
+        using var retries = BankRetryLog.Begin();
+        ToolResult result;
         try
         {
-            return await ExecuteAsync(ctx, args, ct);
+            result = await ExecuteAsync(ctx, args, ct);
         }
         catch (BankApiException ex)
         {
-            return MapBankError(ex, meta);
+            result = MapBankError(ex, meta);
         }
+
+        // Retried bank calls travel with the result: the agent explains them, the audit records them.
+        return retries.Retries.Count == 0
+            ? result
+            : result with { Meta = result.Meta with { Retries = retries.Retries } };
     }
 
     protected static JsonNode? ToNode(object? value) =>
