@@ -121,7 +121,7 @@ public sealed class ToolLoopTests
         var skipped = search with { Id = "next" };
         var model = new ScriptModel(new ChatResponse("Готово", [search, skipped]));
         var client = new ScriptedToolClient(_ => ToolResult.FailResult(
-            "INVALID_ARGUMENTS", "$.limit", false, ToolMeta.Create("test")));
+            "BANK_ERROR", "Банк вернул 500", false, ToolMeta.Create("test")));
         var session = S;
 
         var result = await Loop(model, client).RunAsync(session, "найди документы", default);

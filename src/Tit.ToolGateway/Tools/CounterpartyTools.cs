@@ -9,7 +9,8 @@ public sealed class CounterpartyFindTool(IBankApiClient bank) : ToolBase
 {
     public override ToolDescriptor Descriptor { get; } = new(
         "counterparties.find",
-        "Ищет контрагентов клиента по названию или УНП. Пустой результат — не ошибка, а повод уточнить запрос.",
+        "Ищет контрагентов клиента по названию или УНП. Без аргументов возвращает весь справочник контрагентов " +
+        "(«какие есть контрагенты»). Пустой результат — не ошибка, а повод уточнить запрос.",
         Schemas.Parse("""
         {
           "type": "object",

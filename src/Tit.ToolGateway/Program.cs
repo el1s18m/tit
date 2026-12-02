@@ -239,6 +239,9 @@ public partial class Program
 
         var ctx = new ToolContext(clientId, sessionId, user, bankToken);
 
+        if (registry.Find(parameters.Name) is { } known)
+            args = ArgumentNormalizer.Normalize(known.Descriptor, args);
+
         var validation = validator.Validate(parameters.Name, args, ctx, step);
         if (!validation.Allowed)
             return ToolResult.FailResult(validation.Error!.Code, validation.Error.Message, validation.Error.Retryable, meta);
