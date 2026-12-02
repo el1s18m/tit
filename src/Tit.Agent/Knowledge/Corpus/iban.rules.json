@@ -1,0 +1,10 @@
+[
+  {
+    "section": "payee",
+    "title": "SWIFT IBAN Registry, раздел 2.12 BY — Belarus",
+    "text": "В электронной записи белорусского IBAN 28 символов. Первые два — BY, затем идут две контрольные цифры. Это требование к формату счёта получателя.",
+    "url": "https://www.swift.com/sites/default/files/files/iban-registry-v101.pdf#page=19",
+    "version": "v101, §2.12",
+    "kind": "regulation"
+  }
+]

@@ -1,0 +1,114 @@
+[
+  {
+    "section": "payment",
+    "title": "Реквизиты поручения BYN",
+    "text": "Создаётся платёжное поручение. Требуются дата и номер документа, счёт списания, сумма, назначение, получатель, его УНП, IBAN и БИК. Вложения форма не запрашивает.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/src/Tit.ToolGateway/Drafts/DraftRequisites.cs",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "payment",
+    "title": "Заполнение формы",
+    "text": "Дату присваивает банк. При выборе получателя из справочника кабинет подставляет наименование, УНП, IBAN и БИК. Проверьте счёт BYN и внесите номер, сумму и назначение.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/README.md",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "draft",
+    "title": "Неполный платёж",
+    "text": "Для сохранения нужен счёт BYN. Часть полей можно оставить пустой; указанная сумма должна быть положительной с точностью до двух знаков. Итоговый статус зависит от полноты документа. Прикрепление файлов не предусмотрено.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L287",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "sign",
+    "title": "Ручная подпись",
+    "text": "Нужен существующий документ в статусе «Готов к подписанию» (17010). Для черновика сначала заполните реквизиты. Форма ручной подписи не запрашивает вложений.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L723",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "confirm",
+    "title": "Решение по платежу",
+    "text": "Нужна действующая карточка подтверждения по подготовленному поручению. Решение принимает пользователь после проверки реквизитов. Если срок истёк, запросите новое подтверждение в чате.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L669",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "edit",
+    "title": "Доступность редактирования",
+    "text": "Нужен существующий документ в статусе «Черновик» или «Готов к подписанию». Открытие формы не требует вложений.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L367",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "existing",
+    "title": "Выбор документа",
+    "text": "Нужна строка существующего документа. Вложения не требуются. Избранное меняется отдельной кнопкой в разделе «Документы».",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L615",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "statement",
+    "title": "Состав выписки",
+    "text": "Вложения не требуются. Нужен выбранный счёт. Кабинет формирует CSV из загруженных исполненных документов по этому счёту.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L387",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "account",
+    "title": "Сведения о счёте",
+    "text": "Нужен счёт выбранной организации. Для просмотра и копирования реквизитов файлы не требуются.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L591",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "browse",
+    "title": "Навигация в кабинете",
+    "text": "Для навигации и просмотра в интерфейсе прикладывать документы не требуется.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L552",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "company",
+    "title": "Поиск в справочнике",
+    "text": "Нужно название или УНП. Поиск выполняется по справочнику выбранного клиента. Загрузка документов не предусмотрена.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L369",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "card",
+    "title": "Демонстрационная карта",
+    "text": "Действие меняет состояние тестовой карты в интерфейсе. Вложения не запрашиваются.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L733",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "unsupported",
+    "title": "Границы тестового кабинета",
+    "text": "Пакет документов для реальной услуги по материалам проекта не подтверждён. В кабинете операция недоступна.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L733",
+    "version": "6dd0e56",
+    "kind": "project"
+  },
+  {
+    "section": "external",
+    "title": "Переход на сайт",
+    "text": "Для перехода документы не требуются. Условия дальнейших действий на внешнем сайте в справочнике кабинета не описаны.",
+    "url": "https://github.com/el1s18m/tit/blob/6dd0e56cd4437d988db76a4d1889e44017e694e2/frontend/src/App.vue#L741",
+    "version": "6dd0e56",
+    "kind": "project"
+  }
+]
