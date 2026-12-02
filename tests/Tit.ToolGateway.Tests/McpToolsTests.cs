@@ -46,7 +46,8 @@ public sealed class McpToolsTests
         Assert.Equal("3400.00", item["amount"]!.GetValue<string>());
         Assert.Equal("BYN", item["currency"]!.GetValue<string>());
         Assert.Equal("ООО Бета", item["counterparty"]!["name"]!.GetValue<string>());
-        Assert.Equal(10, _fake.LastQuery!.Limit);
+        Assert.Equal(100, _fake.LastQuery!.Limit); // the whole page, for the status summary; items are cut to 10
+        Assert.Equal(1, result.Data["total"]!.GetValue<int>());
     }
 
     [Fact]

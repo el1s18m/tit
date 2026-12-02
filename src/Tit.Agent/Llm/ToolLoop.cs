@@ -140,6 +140,15 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
         audit?.Write("EXPLANATION_GIVEN", session.Id, session.ClientId, data: Summary(explanation));
     }
 
+    private const int MaxArgumentCorrections = 2;
+
+    /// <summary>Reads whose rejected arguments the model may fix itself; writes fail loudly.</summary>
+    private static readonly HashSet<string> ReadTools = new(StringComparer.Ordinal)
+    {
+        "documents.search", "documents.get", "counterparties.find", "accounts.get_balance",
+        "client.get", "finance.calculate", "reports.forecast"
+    };
+
     /// <summary>What the customer can ask instead, as buttons under a refusal.</summary>
     public static readonly IReadOnlyList<ChoiceItem> Examples =
     [
@@ -178,6 +187,7 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
         AgentSession session, TurnTrace turn, List<TurnBlock> blocks, List<string> trace, CancellationToken ct)
     {
         var calledTool = false;
+        var argumentCorrections = 0;
 
         for (var round = 0; ; round++)
         {
@@ -318,6 +328,19 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                 audit?.Write(result.Ok ? "TOOL_CALL_ALLOWED" : "TOOL_CALL_DENIED",
                     session.Id, session.ClientId, call.Name, result.Error?.Code,
                     data: new { requestId = result.Meta?.RequestId, error = result.Error?.Message });
+
+                // The model's own slip in the arguments of a read: it sees the gateway's message and
+                // corrects the call in the next round, instead of the customer getting an error.
+                if (result.Error?.Code == "INVALID_ARGUMENTS" && argumentCorrections < MaxArgumentCorrections
+                    && ReadTools.Contains(call.Name))
+                {
+                    argumentCorrections++;
+                    trace.Add($"ARGUMENTS_CORRECTION_REQUESTED:{call.Name}");
+                    session.Messages.Add(new ChatMessage("tool",
+                        UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result, ToolMessageJson)),
+                        ToolCallId: call.Id, Name: call.Name, Result: result));
+                    continue;
+                }
 
                 turn.Steps.Add(ResultInterpreter.Interpret(call.Name, call.Arguments, result));
 

@@ -3,6 +3,8 @@ using Tit.Agent.Guard;
 using Tit.Agent.Llm;
 using Tit.Agent.Prompt;
 using Tit.Agent.Sessions;
+using Tit.Agent.Tools;
+using Tit.ToolContracts;
 
 namespace Tit.Agent.Tests;
 
@@ -181,6 +183,54 @@ public sealed class ChatFeedbackTests
 
         Assert.Contains("\n- покажу остаток", response.Text);
         Assert.Contains(response.Choices!, c => c.Title == "Хватит ли денег до конца месяца?");
+    }
+
+    [Fact]
+    public async Task Rejected_read_arguments_go_back_to_the_model_instead_of_an_error()
+    {
+        var tools = new SequenceToolClient(
+            ToolResult.FailResult("INVALID_ARGUMENTS", "limit: значение больше 50", false, ToolMeta.Create("r1")),
+            MapToolClient.Ok("""{"items":[{"name":"ООО Альфа","unp":"200000101"},{"name":"ООО Бета","unp":"200000102"}],"count":2}"""));
+        var model = new ScriptModel(
+            ScriptModel.Call("counterparties.find", new { limit = 100 }),
+            ScriptModel.Call("counterparties.find", new { }),
+            ScriptModel.Say("Ваши контрагенты: ООО Альфа; ООО Бета; ООО Гамма."));
+        var loop = new ToolLoop(model, tools);
+        var session = new AgentSession { Id = "s1", ClientId = 2000000020 };
+
+        var result = await loop.RunAsync(session, "какие есть контрагенты", default);
+
+        Assert.DoesNotContain(result.Blocks, b => b.Type == "error");
+        Assert.Equal("Ваши контрагенты:\n- ООО Альфа\n- ООО Бета\n- ООО Гамма", result.Blocks.Single(b => b.Type == "text").Text);
+        Assert.Contains("ARGUMENTS_CORRECTION_REQUESTED:counterparties.find", result.Trace);
+        Assert.Equal(2, tools.Calls);
+    }
+
+    [Fact]
+    public async Task Rejected_write_arguments_still_stop_the_turn()
+    {
+        var tools = new SequenceToolClient(
+            ToolResult.FailResult("INVALID_ARGUMENTS", "amount: обязательное поле", false, ToolMeta.Create("r1")));
+        var model = new ScriptModel(ScriptModel.Call("drafts.create", new { purpose = "x" }));
+        var loop = new ToolLoop(model, tools);
+
+        var result = await loop.RunAsync(new AgentSession { Id = "s1", ClientId = 2000000020 }, "подготовь платёж Бете", default);
+
+        Assert.Contains(result.Blocks, b => b.Type == "error");
+        Assert.Equal(1, tools.Calls);
+    }
+
+    /// <summary>Every tool is available; calls get the prepared results in order.</summary>
+    private sealed class SequenceToolClient(params ToolResult[] results) : IMcpToolClient
+    {
+        public int Calls { get; private set; }
+
+        public Task<IReadOnlyList<ToolDescriptor>> ListToolsAsync(string token, string sessionId, string step, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ToolDescriptor>>(
+                new[] { "counterparties.find", "drafts.create", "documents.search" }.Select(TestCatalog.Descriptor).ToArray());
+
+        public Task<ToolResult> CallAsync(string name, System.Text.Json.JsonElement args, string token, string sessionId, string step, CancellationToken ct) =>
+            Task.FromResult(results[Math.Min(Calls++, results.Length - 1)]);
     }
 
     [Fact]

@@ -10,9 +10,14 @@ public sealed class DocumentSearchTool(CabinetService cabinet, TimeProvider? clo
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
+    private const int MaxPage = 100;
+
     public override ToolDescriptor Descriptor { get; } = new(
         "documents.search",
-        "Ищет документы клиента по типу, периоду, статусу, избранному и тексту. Возвращает те же view-модели, что кабинет.",
+        "Ищет документы клиента по типу, периоду, статусу, избранному и тексту. Возвращает те же view-модели, что кабинет. " +
+        "statusId: 17000 — черновик, 17010 — готов к подписанию (документы «на подпись»), 17020 — принят банком, " +
+        "17030 — отклонён, 17041 — исполнен. В ответе statuses — сколько найдено документов в каждом статусе " +
+        "по всем совпадениям, даже если в items попала только часть (truncated = true).",
         Schemas.Parse("""
         {
           "type": "object",
@@ -73,19 +78,29 @@ public sealed class DocumentSearchTool(CabinetService cabinet, TimeProvider? clo
         var limit = args.TryGetProperty("limit", out var l) ? l.GetInt32() : 20;
         var effectiveLimit = Math.Clamp(limit, 1, 100);
 
-        var items = await cabinet.GetDocumentsAsync(
+        // All matches (up to the bank's page maximum), so the status summary covers what did not fit
+        // into `items`: a short page of old executed payments must not read as "nothing to sign".
+        var all = await cabinet.GetDocumentsAsync(
             ctx.ClientId,
             new DocumentQuery(
                 docType, dateFrom, dateTo, counterpartyId,
-                effectiveLimit, statusId, isFavorite, query),
+                MaxPage, statusId, isFavorite, query),
             ctx.AccessToken,
             ct);
+        var items = all.Take(effectiveLimit).ToArray();
+        var statuses = all
+            .GroupBy(d => (d.Status.Id, d.Status.Name))
+            .OrderBy(g => g.Key.Id)
+            .Select(g => new { statusId = g.Key.Id, name = g.Key.Name, count = g.Count() })
+            .ToArray();
 
         return Ok(new
         {
             items,
             count = items.Length,
-            truncated = items.Length >= effectiveLimit,
+            total = all.Length,
+            truncated = all.Length > items.Length,
+            statuses,
             period,
             filters = new { docType, statusId, isFavorite, query, counterpartyId }
         }, meta);
