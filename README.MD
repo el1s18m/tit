@@ -1,10 +1,14 @@
 # AI-агент для управления бизнес-счётом ИП
 
-> **Статус:** design draft. Код ещё не написан.
-> **Стек:** ASP.NET Core (.NET 9), включая мок банка. Фронтенды — отдельные клиенты,
-> агент собственного UI не содержит.
-> **Направление v2:** агент не имеет доступа к банку; инструменты вынесены в отдельный
-> `Tit.ToolGateway` (MCP), защита — послойная. См. §12.
+> **Статус:** прототип реализован (ветка `feature/frontend-gateway-integration`).
+> **Стек:** ASP.NET Core (.NET 10), Vue 3 + TypeScript + Vite, EF Core + SQLite.
+> **Актуальные структура, запуск и схема взаимодействия — в §0 ниже.**
+> Разделы 1–15 — исходный дизайн-документ; там, где он расходится с кодом,
+> прав код и §0.
+>
+> Итог v2: браузер общается **только** с `Tit.ToolGateway` и `Tit.Agent`;
+> агент ходит в банк **только** через MCP-инструменты gateway; банковский JWT
+> не покидает gateway. См. §0.9.
 
 Прототип для хакатона: предприниматель пишет в чат по-русски («оплати счёт от ООО Бета
 за ноябрь»), агент сам ходит в банковское API, собирает данные, считает, показывает
@@ -19,6 +23,393 @@
 2. **Агент — headless API.** Никаких встроенных страниц и серверных cookie-сессий.
    Чат может жить в копии банковского приложения, в отдельной дев-панели или в чужом
    клиенте — контракт один.
+
+---
+
+## 0. Текущая реализация: структура, запуск, взаимодействие
+
+Этот раздел описывает то, что реально лежит в репозитории. Разделы 1–15 ниже —
+исходный design draft и требования; используйте их как контекст, а не как описание
+текущего кода.
+
+### 0.1. Что работает
+
+| Слой | Что делает |
+|---|---|
+| `frontend/` | SPA кабинета: вход, дашборд, счета и остатки, документы, фильтры, создание/редактирование платежа, избранное, ручная подпись, чат с ИИ-помощником, «Почему так?» |
+| `Tit.ToolGateway` | Единственная точка выхода к банку. REST-фасад кабинета (`/cabinet/*`) + MCP-сервер для агента (`/mcp`) + подтверждения (`/confirmations/*`) |
+| `Tit.Agent` | Headless чат-агент: сессии, LLM/правила, tool-loop поверх MCP gateway, блоки ответа для UI, trace |
+| `Tit.BankMock` | Тестовый банк: клиенты, счета, контрагенты, платёжные документы, статусы, идемпотентность, fault injection |
+| `Tit.Bank.Contracts` | Транспортные DTO банка (общий контракт «SDK» банка) |
+| `Tit.ToolContracts` | Общие view-модели (`DocumentView`, `DashboardView`, …) и параметры client JWT для gateway и agent |
+
+### 0.2. Сервисы и порты
+
+| Сервис | Адрес по умолчанию | Назначение |
+|---|---|---|
+| `Tit.BankMock` | `http://localhost:5080` | «Банк». В проде недоступен браузеру |
+| `Tit.ToolGateway` | `http://localhost:5021` | REST кабинета + MCP + подтверждения |
+| `Tit.Agent` | `http://localhost:5000` | API чата |
+| Frontend (Vite dev) | `http://localhost:5173` | Кабинет |
+| Frontend (`vite preview`) | `http://localhost:4173` | Собранный `dist` |
+
+Все сервисы — обычный HTTP. CORS на gateway и agent разрешает origin
+`http://localhost:5173` и `http://localhost:4173` (настраивается `Cors:Origins`).
+
+### 0.3. Структура репозитория
+
+```text
+tit/
+├── Tit.sln / Tit.slnx                  # solution
+├── README.MD                           # этот файл (актуальное описание — §0)
+├── frontend/                           # Vue 3 + TypeScript + Vite SPA
+│   ├── src/
+│   │   ├── api.ts                      # fetch-слой: base URL, Bearer, конверт ошибок, 401 → re-login
+│   │   ├── gateway.ts                  # типы и вызовы Tit.ToolGateway (кабинет)
+│   │   ├── agent.ts                    # типы блоков и вызовы Tit.Agent (чат)
+│   │   ├── format.ts                   # форматирование денег и сумм
+│   │   ├── App.vue                     # весь UI: навигация, экраны, формы, диалоги, чат
+│   │   ├── useChatBubble.ts            # перетаскивание плавающей кнопки чата
+│   │   ├── style.css                   # дизайн-система и адаптив
+│   │   └── main.ts                     # точка входа
+│   └── README.md                       # подробно про фронтенд
+│
+├── src/
+│   ├── Tit.Bank.Contracts/             # DTO банка: Client, Document, Balance, SignDocumentRequest…
+│   ├── Tit.BankMock/                   # ASP.NET Core «банк»
+│   │   ├── Endpoints/                  # /api/v1/*, /_dev/*, /_mock/*
+│   │   ├── Domain/                     # статусы, фабрика документов, IBAN, идемпотентность
+│   │   ├── Data/                       # EF Core + SQLite, сиды из Fixtures/
+│   │   ├── Infrastructure/             # X-Request-ID, ошибки, fault injection, лог запросов
+│   │   ├── Auth/                       # банковский dev-JWT (sub, client_id, post_id, cert_serial)
+│   │   ├── Fixtures/                   # clients/counterparties/documents/… (JSON)
+│   │   └── appsettings.json
+│   │
+│   ├── Tit.ToolContracts/              # общие view-модели и константы client JWT
+│   │   ├── Views.cs                    # DocumentView, DashboardView, AccountView, …
+│   │   └── AuthDefaults.cs             # issuer/audience/key client-токена
+│   │
+│   ├── Tit.ToolGateway/
+│   │   ├── Auth/                       # ClientTokenService + BankTokenService
+│   │   ├── Bank/                       # IBankApiClient / HttpBankApiClient (единственный клиент банка)
+│   │   ├── Cabinet/                    # CabinetService: проекция банковских DTO → view-модели
+│   │   ├── Endpoints/                  # AuthEndpoints, CabinetEndpoints, ConfirmEndpoint
+│   │   ├── Mcp/                        # ExposurePolicy, ToolRegistry
+│   │   ├── Tools/                      # MCP-инструменты (search/get/balance/save/favorite/confirm…)
+│   │   ├── Drafts/                     # DraftStore: черновики в памяти по (client, session, draft)
+│   │   ├── Confirmations/              # одноразовые токены, hash реквизитов, sign-once
+│   │   ├── Policy/                     # JSON-schema валидация и правила вызова
+│   │   └── appsettings.json
+│   │
+│   └── Tit.Agent/
+│       ├── Api/                        # POST /sessions, POST /sessions/{id}/messages, GET /trace
+│       ├── Sessions/                   # AgentSession, SessionStore
+│       ├── Llm/                        # ToolLoop, OpenAiChatModel, RulePlanner
+│       ├── Tools/                      # MCP-клиент и кэш каталога инструментов
+│       ├── Prompt/                     # сборка system-prompt
+│       ├── Guard/                      # untrusted-обёртка, лимиты, редакция секретов
+│       ├── Explain/                    # trace и объяснение
+│       ├── Audit/                      # audit.jsonl
+│       └── appsettings.json
+│
+└── tests/
+    ├── Tit.BankMock.Tests/
+    ├── Tit.ToolGateway.Tests/
+    └── Tit.Agent.Tests/
+```
+
+Зависимости проектов:
+
+```text
+Tit.Bank.Contracts ← Tit.BankMock
+Tit.ToolContracts  ← Tit.ToolGateway ← (DTO банка для проекции)
+Tit.ToolContracts  ← Tit.Agent
+Tit.ToolGateway    ← Tit.Agent.Tests   (интеграционные тесты поверх MCP)
+```
+
+### 0.4. Требования и запуск
+
+Нужны:
+
+- .NET SDK **10**;
+- Node.js **20+** и npm;
+- (опционально) любой OpenAI-совместимый локальный сервер на `http://localhost:8080`
+  для «умного» чата; без него агент работает на детерминированном `RulePlanner`.
+
+Сборка и тесты:
+
+```sh
+dotnet build Tit.sln
+dotnet test Tit.sln          # 126 тестов: 3 bank + 86 gateway + 37 agent
+```
+
+Запуск бэкендов — три терминала из корня репозитория:
+
+```sh
+# 1. Банк
+dotnet run --project src/Tit.BankMock --launch-profile http
+
+# 2. Gateway
+dotnet run --project src/Tit.ToolGateway --launch-profile http
+
+# 3a. Agent без LLM (детерминированные ответы)
+#     PowerShell:
+$env:Agent__Llm__Enabled='false'; dotnet run --project src/Tit.Agent --launch-profile http
+#     bash:
+# Agent__Llm__Enabled=false dotnet run --project src/Tit.Agent --launch-profile http
+
+# 3b. Agent с LLM (нужен сервер на :8080; это значение по умолчанию)
+dotnet run --project src/Tit.Agent --launch-profile http
+```
+
+Проверка живости:
+
+```sh
+curl http://localhost:5080/health
+curl http://localhost:5021/health
+curl http://localhost:5000/health
+```
+
+Запуск фронтенда:
+
+```sh
+cd frontend
+npm ci
+npm run dev          # http://localhost:5173
+```
+
+Адреса сервисов можно переопределить при сборке фронтенда:
+
+```sh
+VITE_GATEWAY_URL=http://localhost:5021
+VITE_AGENT_URL=http://localhost:5000
+```
+
+Оба значения необязательны — в коде те же адреса стоят по умолчанию.
+
+При первом открытии UI сам делает dev-login за клиента `2000000020` и показывает
+дашборд. Переключатель организаций берёт список из `GET /cabinet/clients`
+(10 организаций из мока). Список id для ручных запросов:
+
+```sh
+curl http://localhost:5080/_dev/clients
+```
+
+Ручной dev-login (выдаёт **client JWT**, не банковский):
+
+```sh
+curl -X POST http://localhost:5021/api/gateway/v1/auth/dev-login \
+  -H "Content-Type: application/json" \
+  -d '{"clientId":2000000020}'
+```
+
+### 0.5. Схема взаимодействия
+
+```mermaid
+flowchart LR
+    UI["Frontend SPA<br/>:5173 / :4173"]
+    GW["Tit.ToolGateway<br/>:5021"]
+    AG["Tit.Agent<br/>:5000"]
+    BANK["Tit.BankMock<br/>:5080"]
+    DB[("SQLite<br/>bank.db")]
+
+    UI -- "REST + client JWT<br/>/cabinet/*, /confirmations/*" --> GW
+    UI -- "REST + client JWT<br/>/api/agent/v1/*" --> AG
+    AG -- "MCP (streamable HTTP)<br/>client JWT + X-Session-Id/X-Step" --> GW
+    GW -- "REST + bank JWT<br/>(только из BankTokenService)" --> BANK
+    BANK --> DB
+```
+
+Ключевая идея: **два разных токена и две разные зоны доверия**.
+
+- Браузер получает только **client JWT** (`iss=tit-gateway`, `aud=tit-clients`).
+  Этот же токен принимает agent.
+- **Банковский JWT** (`iss=tit-bank-mock`, `aud=tit`) минтит `BankTokenService`
+  внутри gateway и использует только `HttpBankApiClient`. Наружу он не отдаётся.
+- `client_id`/`sub` всегда берутся из проверенного токена. Ни body, ни query,
+  ни аргументы модели не могут подменить клиента.
+- Агент не имеет HTTP-клиента банка и не импортирует банковскую доменную логику:
+  его единственный путь к данным — MCP-инструменты gateway.
+
+### 0.6. Основные потоки
+
+**Вход и чтение кабинета**
+
+```text
+UI → gateway  POST /api/gateway/v1/auth/dev-login {clientId}
+gateway → bank GET /api/v1/clients/{id}          (bank JWT)
+gateway → UI   {accessToken(client JWT), clientId, expiresAt}
+
+UI → gateway  GET /api/gateway/v1/cabinet/dashboard
+gateway → bank GET client, N × balance, counterparties, documents
+gateway → UI   DashboardView
+```
+
+**Ручной платёж из кабинета**
+
+```text
+UI → gateway  POST /api/gateway/v1/cabinet/documents {attributes}
+gateway → bank POST /documents, PATCH /documents/{id}
+bank → gateway DocumentDto (статус 17000 или 17010 посчитал банк)
+gateway → UI   DocumentView
+
+UI → gateway  POST /api/gateway/v1/cabinet/documents/{id}/sign
+gateway → bank POST /documents/{id}/sign          (bank JWT + X-Idempotency-Key)
+gateway → UI   200 DocumentView(17020) | 202 {status:"UNKNOWN"}
+```
+
+**Чат, черновик и подтверждение**
+
+```text
+UI → agent    POST /api/agent/v1/sessions
+UI → agent    POST /api/agent/v1/sessions/{id}/messages {text}
+agent → gateway POST /mcp tools/list + tools/call   (client JWT, X-Session-Id, X-Step)
+gateway → bank ...                                   (bank JWT)
+agent → UI    {sessionId, state, blocks:[text, draft, confirm, choices, error]}
+
+UI → gateway  POST /api/gateway/v1/confirmations/{tokenId} {decision: approve|decline}
+gateway → bank POST /documents/{id}/sign             (однократно)
+gateway → UI   {status:SIGNED|DECLINED|UNKNOWN}
+UI → gateway  GET /api/gateway/v1/cabinet/documents  (перезагрузка списка)
+```
+
+Агент **не участвует** в подтверждении: кнопки «Подписать/Отклонить» в UI идут
+напрямую в gateway. На следующем сообщении `ToolLoop` сам сверяет исход через
+`confirmations.get_status` и выходит из состояния `AWAIT_CONFIRM`.
+
+**Неизвестный исход подписи**
+
+Любой `5xx`/таймаут банка на подписи превращается в `202 {status:"UNKNOWN"}`.
+UI не повторяет подпись автоматически, а показывает сообщение «статус уточняется».
+Повторная подпись уже подписанного документа возвращает `409`.
+
+### 0.7. HTTP API (кратко)
+
+**Gateway — auth и кабинет** (все `/cabinet/*` требуют client JWT):
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| POST | `/api/gateway/v1/auth/dev-login` | dev-выдача client JWT по `clientId` |
+| GET | `/api/gateway/v1/cabinet/clients` | организации для переключателя |
+| GET | `/api/gateway/v1/cabinet/dashboard` | профиль, счета, контрагенты, документы |
+| GET | `/api/gateway/v1/cabinet/documents?statusId=&isFavorite=&search=&dateFrom=&dateTo=&limit=&offset=` | список документов |
+| GET | `/api/gateway/v1/cabinet/documents/{id}` | карточка документа |
+| POST | `/api/gateway/v1/cabinet/documents` | создать черновик из `attributes` |
+| PATCH | `/api/gateway/v1/cabinet/documents/{id}` | обновить `attributes` и/или `isFavorite` |
+| POST | `/api/gateway/v1/cabinet/documents/{id}/sign` | ручная подпись человека (только `17010`) |
+| GET | `/api/gateway/v1/cabinet/accounts/{account}/balance` | баланс счёта |
+| POST | `/api/gateway/v1/confirmations/{tokenId}` | подтверждение/отклонение платежа из чата |
+| POST | `/mcp` | MCP-сервер для агента |
+
+MCP-каталог **не содержит** `sign`/`transfer`/`approve`. Активный набор зависит от
+шага сессии (`IDLE`, `PREPARE`, `DRAFT`, `AWAIT_CONFIRM`, `AWAIT_RECONCILE`) и
+ограничен ≤ 10 инструментами.
+
+**Agent** (требует client JWT):
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| POST | `/api/agent/v1/sessions` | создать сессию |
+| POST | `/api/agent/v1/sessions/{id}/messages` | сообщение пользователя |
+| GET | `/api/agent/v1/sessions/{id}/trace` | цепочка «Почему так?» |
+
+**BankMock**:
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| POST | `/_dev/token` | dev-токен банка (только для ручных запросов/тестов) |
+| GET | `/_dev/clients` | 10 организаций для переключателя |
+| GET | `/api/v1/clients/{id}` | профиль клиента |
+| GET | `/api/v1/clients/{id}/counterparties` | контрагенты |
+| GET | `/api/v1/clients/{id}/documents` | документы с фильтрами |
+| POST | `/api/v1/clients/{id}/documents` | создать документ |
+| PATCH | `/api/v1/clients/{id}/documents/{documentId}` | изменить атрибуты/избранное |
+| POST | `/api/v1/clients/{id}/documents/{documentId}/sign` | подпись (только `17010`) |
+| GET | `/api/v1/accounts/{accountNumber}/balance` | баланс |
+| POST/DELETE | `/_mock/faults` | включить/сбросить `500`, `timeout`, `empty` |
+| GET | `/_mock/state` | состояние мока |
+
+### 0.8. Конфигурация
+
+Gateway (`src/Tit.ToolGateway/appsettings.json`):
+
+| Ключ | По умолчанию | Смысл |
+|---|---|---|
+| `Auth:Key` | dev-ключ | подпись банковского JWT (внутренний) |
+| `ClientAuth:Key` | dev-ключ | подпись client JWT |
+| `Bank:BaseUrl` | `http://localhost:5080` | адрес банка |
+| `Gateway:DevAuth:Enabled` | `true` | включает `/auth/dev-login` (только Development) |
+| `Cors:Origins` | `:5173`, `:4173` | разрешённые origin |
+
+Agent (`src/Tit.Agent/appsettings.json`):
+
+| Ключ | По умолчанию | Смысл |
+|---|---|---|
+| `ClientAuth:Key` | тот же dev-ключ | проверка client JWT |
+| `Gateway:BaseUrl` | `http://localhost:5021` | MCP-сервер gateway |
+| `Cors:Origins` | `:5173`, `:4173` | разрешённые origin |
+| `Agent:Llm:Enabled` | `true` | `false` → `RulePlanner` |
+| `Agent:Llm:BaseUrl` | `http://localhost:8080` | OpenAI-совместимый сервер |
+| `Agent:Llm:Model` | `local-model` | имя модели |
+| `Agent:Llm:ApiKey` | пусто | ключ, если нужен |
+
+BankMock (`src/Tit.BankMock/appsettings.json`): `Database:Path` (`bank.db`),
+`Fixtures:Path` (`Fixtures`), `Auth:Key`, `Urls` (`http://localhost:5080`),
+`Logging:RequestLogPath` (`logs/bank-requests.jsonl`).
+
+### 0.9. Инварианты безопасности
+
+1. **Два токена.** Client JWT и bank JWT имеют разные issuer/audience/ключи;
+   перепутать их нельзя даже при ошибке DI.
+2. **Личность — только из токена.** `client_id`/`sub` не читаются из тела,
+   query или аргументов модели.
+3. **Банк видит только gateway.** Браузер и агент не знают адрес банка и не
+   держат банковский JWT.
+4. **Необратимые операции вне MCP.** `sign`/`transfer`/`approve` отсутствуют в
+   каталоге инструментов; тест `Registry_has_no_irreversible_tool` это фиксирует.
+5. **Подпись — только человеком.** Подтверждение из чата идёт через отдельный
+   endpoint с одноразовым токеном, привязкой к `sub` и хешу реквизитов.
+   Повторная попытка → `409 ALREADY_PROCESSED`.
+6. **UNKNOWN не повторяется автоматически.** При `5xx`/таймауте на подписи UI
+   показывает неопределённость, а не «успех»/«ошибку».
+7. **Изоляция черновиков.** `DraftStore` ключуется по
+   `(client_id, session_id, draft_id)`; чужой `draftId` не находится.
+8. **View-модели общие.** Кабинет и MCP отдают один и тот же `DocumentView`,
+   поэтому UI и агент не расходятся в данных.
+
+### 0.10. Тесты и проверка
+
+```sh
+dotnet test Tit.sln
+cd frontend && npm run build
+```
+
+- `Tit.BankMock.Tests` — health, `/_dev/clients`, favorite PATCH.
+- `Tit.ToolGateway.Tests` — auth, кабинет, MCP-каталог и наборы шагов, подпись
+  (включая UNKNOWN и повтор), подтверждения, изоляция черновиков, view-модели.
+- `Tit.Agent.Tests` — tool-loop, шаги и сверка, блоки ответа, отклонение
+  банковского токена, guard/audit, демо-сценарии.
+
+Ручной smoke: bank → gateway → agent → frontend, вход, дашборд, создание
+черновика, подпись, чат, подтверждение, «Почему так?».
+
+### 0.11. Диагностика
+
+- **CORS.** Ошибка `blocked by CORS policy` — проверьте, что origin фронтенда
+  есть в `Cors:Origins` у gateway **и** agent.
+- **Порты заняты.** Освободите 5080/5021/5000 или задайте другие адреса через
+  переменные окружения (`ASPNETCORE_URLS`, `Bank:BaseUrl`, `Gateway:BaseUrl`).
+- **Чат отвечает «уточните счёт».** Запущен `RulePlanner` (LLM выключен или
+  недоступен). Это ожидаемое поведение без модели.
+- **Сброс банка.** Остановите `Tit.BankMock`, удалите `src/Tit.BankMock/bank.db`
+  и запустите снова — сиды из `Fixtures/` применятся заново.
+- **Fault injection.**
+
+  ```sh
+  curl -X POST http://localhost:5080/_mock/faults \
+    -H "Content-Type: application/json" -d '{"mode":"500","count":1}'
+  curl -X DELETE http://localhost:5080/_mock/faults
+  ```
 
 ---
 
@@ -48,6 +439,10 @@
 ---
 
 ## 2. Архитектура
+
+> **Исторический design draft.** Ниже агент показан ходящим в банк напрямую —
+> в текущем коде это не так. Актуальная схема — §0.5: агент → gateway (MCP) →
+> банк, а браузер → gateway/agent.
 
 ```
 ┌───────────────────────┐   ┌───────────────────────┐
@@ -93,6 +488,9 @@
 ---
 
 ## 3. Структура решения
+
+> **Исторический design draft.** Фактическая структура репозитория — §0.3.
+> Файлов `docker-compose.yml` и `.env.example` в репозитории нет.
 
 ```
 tit/
