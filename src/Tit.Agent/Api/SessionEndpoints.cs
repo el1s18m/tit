@@ -85,7 +85,7 @@ public static class SessionEndpoints
     }
 
     /// <summary>
-    /// "Почему так?" for the current scenario: steps, facts with their source call,
+    /// "Что сделано" for the current scenario: steps, facts with their source call,
     /// calculations, assumptions, gaps with their effect, and the confirmation record.
     /// </summary>
     private static async Task<IResult> ExplainAsync(

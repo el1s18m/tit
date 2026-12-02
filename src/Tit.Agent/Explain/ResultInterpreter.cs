@@ -336,25 +336,24 @@ public static class ResultInterpreter
     {
         var decidedAt = Time(S(data, "decidedAt"));
         var decisionAudit = S(data, "decisionAuditId");
-        var auditNote = decisionAudit is null ? "" : $" Запись в журнале аудита: {decisionAudit}.";
 
         return status switch
         {
             "SIGNED" => new ExplanationConfirmation(status,
-                $"Вы явно подтвердили платёж ({decidedAt}); только после этого документ №{S(data, "documentId") ?? S(data, "draftId")} был подписан и передан в банк.{auditNote}",
+                $"Вы явно подтвердили платёж ({decidedAt}); только после этого документ №{S(data, "documentId") ?? S(data, "draftId")} был подписан и передан в банк.",
                 decisionAudit),
             "DECLINED" => new ExplanationConfirmation(status,
-                $"Вы отклонили платёж ({decidedAt}) — он не отправлен.{auditNote}", decisionAudit),
+                $"Вы отклонили платёж ({decidedAt}) — он не отправлен.", decisionAudit),
             "EXPIRED" => new ExplanationConfirmation(status,
-                $"Подтверждение не получено в отведённое время — платёж не отправлен (молчание = отказ).{auditNote}", decisionAudit),
+                $"Подтверждение не получено в отведённое время — платёж не отправлен (молчание = отказ).", decisionAudit),
             "PENDING" => new ExplanationConfirmation(status,
                 "Подтверждение ещё ждёт вашего решения; платёж не отправлен.", S(data, "requestAuditId")),
             "CANCELLED" => new ExplanationConfirmation(status,
                 "Запрос подтверждения отозван (реквизиты изменились или запрошено новое подтверждение) — платёж не отправлен.", decisionAudit),
             "FAILED" => new ExplanationConfirmation(status,
-                $"Вы подтвердили платёж, но банк отказал в подписи — платёж не исполнен.{auditNote}", decisionAudit),
+                $"Вы подтвердили платёж, но банк отказал в подписи — платёж не исполнен.", decisionAudit),
             _ => new ExplanationConfirmation("UNKNOWN",
-                $"Банк не подтвердил результат подписи. Статус уточняется; повторной подписи не будет, чтобы не списать деньги дважды.{auditNote}",
+                $"Банк не подтвердил результат подписи. Статус уточняется; повторной подписи не будет, чтобы не списать деньги дважды.",
                 decisionAudit)
         };
     }
