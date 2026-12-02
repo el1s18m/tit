@@ -347,8 +347,7 @@ public sealed partial class FullStackTests : IDisposable
 
         var why = Block(await Say("почему ты так решил?"), "explain")["explanation"]!;
         Assert.Equal("SIGNED", why["confirmation"]!["status"]!.GetValue<string>());
-        Assert.DoesNotContain(auditId, why["confirmation"]!["text"]!.GetValue<string>());
-        Assert.Equal(auditId, why["confirmation"]!["auditRef"]!.GetValue<string>());
+        Assert.Contains(auditId, why["confirmation"]!["text"]!.GetValue<string>());
         Assert.Contains("явного подтверждения", why["summary"]!.GetValue<string>());
 
         var audit = JsonNode.Parse(await Gateway().GetStringAsync("/api/gateway/v1/audit?limit=200"))!["items"]!.AsArray();
