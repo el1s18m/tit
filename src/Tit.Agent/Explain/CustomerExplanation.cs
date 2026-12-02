@@ -9,8 +9,7 @@ public static class CustomerExplanation
         if (detail == Explanation.Nothing)
             return Explanation.Nothing;
 
-        var lastIndex = detail.Steps.Count - 1;
-        var steps = detail.Steps.Select((step, index) => (
+        var steps = detail.Steps.Select(step => (
             Label: step.Operation switch
             {
                 "accounts.get_balance" => "Остаток на счёте",
@@ -23,7 +22,7 @@ public static class CustomerExplanation
                 "drafts.cancel" => "Отмена черновика",
                 "documents.set_favorite" => "Изменение избранного",
                 "confirmations.request_payment" or "confirmations.get_status" => "Подтверждение платежа",
-                _ when step.Status == "clarification" => "Уточнение у вас",
+                _ when step.Status == "clarification" => "Данные запроса",
                 _ => "Обработка запроса"
             },
             Result: step.CustomerResult ?? (step.Status switch
@@ -32,10 +31,8 @@ public static class CustomerExplanation
                 "empty" => "по заданным условиям ничего не найдено",
                 "error" => "не удалось получить результат",
                 "refused" => "операция недоступна",
-                // A question already answered is not "still needed": the scenario went on after it.
-                "clarification" => index < lastIndex ? "вы уточнили запрос" : "ждём вашего ответа",
+                "clarification" => "требуется уточнение",
                 "confirmation" when step.Operation == "confirmations.request_payment" => "запрошена ваша подпись",
-                "confirmation" when detail.Confirmation is { } c => $"платёж {ResultInterpreter.ConfirmationName(c.Status)}",
                 "confirmation" => "статус проверен",
                 _ => "результат не установлен"
             })

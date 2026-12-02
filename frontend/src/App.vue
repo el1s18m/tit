@@ -439,6 +439,8 @@ interface ChatMessage {
   error?: boolean
 }
 
+const helpMode = ref(false)
+const helpQuestions = ['Как подписать платёж?', 'Как скачать выписку?', 'Какие документы нужны для эквайринга?']
 const query = ref('')
 const busy = ref(false)
 const chatOpen = ref(false)
@@ -493,7 +495,7 @@ async function ensureSession(): Promise<string | null> {
   }
 }
 
-async function sendAgentMessage(text = query.value, help = false) {
+async function sendAgentMessage(text = query.value, help = helpMode.value) {
   const question = text.trim()
   if (!question || busy.value) return
   query.value = ''
@@ -675,17 +677,25 @@ async function decide(confirm: ConfirmBlock | null | undefined, decision: 'appro
     <button v-if="!chatOpen" ref="bubbleButton" class="floating-agent" :class="{ moving: bubbleMoving }" :style="bubbleStyle" aria-label="Открыть ИИ-помощника" @click="bubbleClick" @pointerdown="bubbleStart" @pointermove="bubbleMove" @pointerup="bubbleFinish" @pointercancel="bubbleFinish" @lostpointercapture="bubbleFinish"><MessageCircle :size="23" /></button>
     <section v-if="chatOpen" class="chat" aria-label="Чат с ИИ-помощником" @keydown.esc="chatOpen = false">
       <header><span class="agent-mark"><Sparkles :size="21" /></span><div><b>ИИ-помощник</b><small>Работает через шлюз банка</small></div><button class="icon-button" aria-label="Закрыть чат" @click="chatOpen = false"><X :size="21" /></button></header>
+      <div class="knowledge-tabs" aria-label="Режим чата"><button :aria-pressed="!helpMode" :disabled="busy" @click="helpMode = false">Помощник</button><button :aria-pressed="helpMode" :disabled="busy" @click="helpMode = true">Справка</button></div>
       <div ref="chatLog" class="chat-log" role="log">
-        <p class="message agent">Здравствуйте! Могу показать остаток по счёту, найти документы на подпись или помочь с платежом.</p>
-        <div v-if="!messages.length" class="suggestions"><button v-for="prompt in suggestions" :key="prompt" @click="sendAgentMessage(prompt)">{{ prompt }}</button></div>
+        <p v-if="helpMode" class="message agent">Спросите, где найти кнопку или какие документы нужны. Ответ сопровождается источниками.</p><p v-else class="message agent">Здравствуйте! Могу показать остаток по счёту, найти документы на подпись или помочь с платежом.</p>
+        <div v-if="!messages.length" class="suggestions"><button v-for="prompt in (helpMode ? helpQuestions : suggestions)" :key="prompt" @click="sendAgentMessage(prompt)">{{ prompt }}</button></div>
         <div v-for="message in messages" :key="message.id" class="message" :class="[message.role, { failed: message.error }]">
           <ExplanationCard v-if="message.role === 'explain' && message.explanation" :explanation="message.explanation" />
           <template v-else>
             <MarkdownMessage v-if="message.role === 'agent' && message.text && !message.error" :text="message.text" />
             <p v-else-if="message.text" class="message-text">{{ message.text }}</p>
-            <div v-if="message.knowledge?.suggestions.length" class="choices">
-              <button v-for="option in message.knowledge.suggestions" :key="option" :disabled="busy" @click="sendAgentMessage(option, true)"><b>{{ option }}</b></button>
-            </div>
+            <template v-if="message.knowledge">
+              <details v-if="message.knowledge.sources.length" class="knowledge-sources">
+                <summary>Источники ({{ message.knowledge.sources.length }})</summary>
+                <div v-for="source in message.knowledge.sources" :key="source.title">
+                  <a :href="source.url" target="_blank" rel="noopener noreferrer">{{ source.title }} · {{ source.version }}</a>
+                  <p>{{ source.text }}</p>
+                </div>
+              </details>
+              <button v-for="option in message.knowledge.suggestions" :key="option" :disabled="busy" @click="sendAgentMessage(option, true)">{{ option }}</button>
+            </template>
             <template v-if="message.blocks">
               <template v-for="(block, index) in message.blocks" :key="index">
                 <MarkdownMessage v-if="block.type === 'text' && block.text" :text="block.text" />
@@ -717,6 +727,7 @@ async function decide(confirm: ConfirmBlock | null | undefined, decision: 'appro
                   <p v-if="block.confirm.balance" class="confirm-balance" :class="`balance-${block.confirm.balance.status}`" role="note">{{ block.confirm.balance.status === 'ok' ? '' : '⚠ ' }}{{ block.confirm.balance.text }}</p>
                   <p v-if="decided[block.confirm.tokenId]" class="decided" role="status">
                     {{ decisionText[decided[block.confirm.tokenId]!.status] ?? decided[block.confirm.tokenId]!.status }}
+                    <small v-if="decided[block.confirm.tokenId]!.auditId">Журнал аудита, событие {{ decided[block.confirm.tokenId]!.auditId }}</small>
                   </p>
                   <p v-else-if="expired(block.confirm)" class="decided expired" role="status">Срок подтверждения истёк — платёж не отправлен. Попросите помощника запросить подтверждение заново.</p>
                   <p v-if="!decided[block.confirm.tokenId] && !expired(block.confirm)" class="confirm-expiry">Решение нужно принять до {{ clock(block.confirm.expiresAt) }}.</p>
@@ -732,7 +743,7 @@ async function decide(confirm: ConfirmBlock | null | undefined, decision: 'appro
         </div>
         <p v-if="busy" class="message agent">Готовлю ответ…</p>
       </div>
-      <div v-if="sessionId" class="chat-tools"><button class="secondary" :disabled="busy" @click="showExplanation">Что сделано</button></div>
+      <div v-if="sessionId && !helpMode" class="chat-tools"><button class="secondary" :disabled="busy" @click="showExplanation">Почему так?</button></div>
       <form class="chat-form" @submit.prevent="sendAgentMessage()"><input ref="chatInput" v-model="query" placeholder="Задайте вопрос" aria-label="Сообщение" maxlength="500"><button class="primary" aria-label="Отправить сообщение" :disabled="busy || !query.trim()"><Send :size="18" /></button></form>
     </section>
 
@@ -770,7 +781,7 @@ async function decide(confirm: ConfirmBlock | null | undefined, decision: 'appro
         <template v-else-if="modal === 'service'"><h2 id="modal-heading">{{ service }}</h2><p>{{ services.find(item => item.title === service)?.text }}</p><form v-if="service === 'Проверка контрагента'" class="payment-form" @submit.prevent="findCompany"><label>Наименование или УНП<input v-model="companyQuery" required placeholder="Например, ООО Альфа"></label><button class="primary">Найти в справочнике</button><div v-if="companySearched" role="status"><p v-if="!companyResult.length">Совпадений в справочнике нет.</p><p v-for="(company, index) in companyResult" :key="index">{{ company.name }} · УНП {{ company.unp }}<br>{{ company.bank }} · {{ company.bic }}</p></div></form><p v-else>Подключение этой услуги недоступно в тестовом кабинете.</p></template>
         <template v-else-if="modal === 'notifications'"><h2 id="modal-heading">Уведомления</h2><p>{{ pending ? 'Есть документы, которые ждут подписи.' : 'Новых уведомлений нет.' }}</p><button v-if="pending" class="primary" @click="closeModal(); navigate('documents', 'На подпись')">Открыть документы</button></template>
         <template v-else-if="modal === 'profile'"><h2 id="modal-heading">Профиль организации</h2><dl><dt>Организация</dt><dd>{{ client?.name }}</dd><dt>УНП</dt><dd>{{ client?.unp }}</dd><dt>Адрес</dt><dd>{{ client?.address }}</dd><dt>Банк</dt><dd>{{ client?.branchName }}</dd></dl></template>
-        <template v-else-if="modal === 'guide'"><h2 id="modal-heading">Работа с кабинетом</h2><p>На главной выберите счёт и скачайте выписку. В разделе «Документы» можно открыть платёж и подписать его, когда заполнены реквизиты.</p><button class="primary" @click="closeModal(); openChat()">Спросить помощника</button></template>
+        <template v-else-if="modal === 'guide'"><h2 id="modal-heading">Работа с кабинетом</h2><p>На главной выберите счёт и скачайте выписку. В разделе «Документы» можно открыть платёж и подписать его, когда заполнены реквизиты.</p><button class="primary" @click="closeModal(); openChat()">Спросить помощника</button><button class="secondary" @click="closeModal(); helpMode = true; openChat()">База знаний</button></template>
         <template v-else-if="modal === 'about'"><h2 id="modal-heading">О приложении</h2><p>Пульс Бизнеса — кабинет на тестовом банке. Данные и состояние живут на бэкенде, браузер общается только со шлюзом.</p></template>
         <template v-else-if="modal === 'contacts'"><h2 id="modal-heading">Контакты</h2><p>{{ client?.branchName }} · {{ client?.branchBic }}</p><a class="secondary" href="https://www.sber-bank.by/" target="_blank" rel="noopener noreferrer">Сайт банка</a></template>
         <template v-else-if="modal === 'help'"><h2 id="modal-heading">Поддержка</h2><p>ИИ-помощник подскажет, где посмотреть остаток, выписку или документы.</p><button class="primary" @click="closeModal(); openChat()">Открыть чат</button></template>

@@ -23,17 +23,8 @@ public sealed partial class RulePlanner(TimeProvider? clock = null) : IChatModel
     public const string ChooseMarker = "Какой платёж взять за основу?";
 
     private const string Greeting =
-        "Я помогу с банковскими операциями:\n" +
-        "- покажу остаток по счетам;\n" +
-        "- найду платежи и посчитаю, сколько вы заплатили;\n" +
-        "- подготовлю черновик платежа — отправите его вы сами;\n" +
-        "- построю прогноз, хватит ли денег.\n\n" +
-        "Выберите пример ниже или напишите свой вопрос.";
-
-    private static ChatResponse Welcome() => new(Greeting, null, ToolLoop.Examples);
-
-    /// <summary>One item per line, as a Markdown list after the sentence that introduces it.</summary>
-    private static string Bullets(IEnumerable<string> items) => "\n" + string.Join("\n", items.Select(i => "- " + i));
+        "Я помогу с операциями, балансом, черновиком платежа и прогнозом. Например: «Сколько я заплатил ООО Гамма в ноябре?», " +
+        "«Оплати счёт от ООО Бета за ноябрь», «Хватит ли денег до конца месяца?».";
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
@@ -46,7 +37,7 @@ public sealed partial class RulePlanner(TimeProvider? clock = null) : IChatModel
         var messages = request.Messages;
         var userIndex = LastIndex(messages, m => m.Role == "user");
         if (userIndex < 0)
-            return Welcome();
+            return Say(Greeting);
 
         var turn = new Turn(
             Query.Parse(messages[userIndex].Content, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)),
@@ -71,7 +62,7 @@ public sealed partial class RulePlanner(TimeProvider? clock = null) : IChatModel
         if (q.IsSearch)
             return Say("Уточните, чьи платежи показать: назовите контрагента (например, «ООО Гамма») или период («за ноябрь»).");
 
-        return Welcome();
+        return Say(Greeting);
     }
 
     // ---------------------------------------------------------------- search / "сколько заплатил"
@@ -110,11 +101,11 @@ public sealed partial class RulePlanner(TimeProvider? clock = null) : IChatModel
         }
 
         var listed = paid.Take(15).ToList();
-        var lines = Bullets(listed.Select(d => $"№{d.Id} от {d.Date} на {d.Amount} {d.Currency}"));
-        var tail = paid.Count > listed.Count ? $"\n\nПоказаны первые {listed.Count} из {paid.Count}." : "";
+        var lines = string.Join("; ", listed.Select(d => $"№{d.Id} от {d.Date} на {d.Amount} {d.Currency}"));
+        var tail = paid.Count > listed.Count ? $" Показаны первые {listed.Count} из {paid.Count}." : "";
 
         if (!q.IsSum)
-            return Say($"Платежи по {who} {period}:{lines}{tail}");
+            return Say($"Платежи по {who} {period}: {lines}.{tail}");
 
         if (turn.Last("finance.calculate") is not { } sum)
         {
@@ -123,8 +114,8 @@ public sealed partial class RulePlanner(TimeProvider? clock = null) : IChatModel
         }
 
         var total = Str(sum.Data, "result") ?? Str(sum.Data, "value") ?? "?";
-        return Say($"{Capitalize(period)} вы заплатили {who} {total} {listed[0].Currency} — " +
-                   $"{Count(listed.Count, "платёж", "платежа", "платежей")}:{lines}{tail}\n\n" +
+        return Say($"{Capitalize(period)} вы заплатили {who} {total} {listed[0].Currency}: " +
+                   $"{Count(listed.Count, "платёж", "платежа", "платежей")} — {lines}.{tail} " +
                    "Сумма посчитана сервером точно, по данным банка.");
     }
 
@@ -240,8 +231,8 @@ public sealed partial class RulePlanner(TimeProvider? clock = null) : IChatModel
                 ? $"Документ №{d.Id}, новая сумма {F(a)} BYN"
                 : $"Документ №{d.Id} — {d.Amount} {d.Currency}, {d.Date}",
             $"{d.Counterparty}: {d.Purpose}")).ToList();
-        var list = Bullets(documents.Select(d => $"№{d.Id} от {d.Date} на {d.Amount} {d.Currency}"));
-        return new ChatResponse($"{intro}\n\nВарианты:{list}\n\n{ChooseMarker}", null, choices);
+        var list = string.Join("; ", documents.Select(d => $"№{d.Id} от {d.Date} на {d.Amount} {d.Currency}"));
+        return new ChatResponse($"{intro} Варианты: {list}. {ChooseMarker}", null, choices);
     }
 
     // ---------------------------------------------------------------- balance
@@ -266,7 +257,7 @@ public sealed partial class RulePlanner(TimeProvider? clock = null) : IChatModel
         }
 
         var lines = balances.Select(b => $"{Str(b.Data, "accountNumber")}: {Str(b.Data, "balance")} {Str(b.Data?["currency"], "alphaCode")}");
-        return Say($"Остаток по данным банка:{Bullets(lines)}");
+        return Say($"Остаток по данным банка — {string.Join("; ", lines)}.");
     }
 
     // ---------------------------------------------------------------- forecast
@@ -351,9 +342,9 @@ public sealed partial class RulePlanner(TimeProvider? clock = null) : IChatModel
             if (exact is not null)
                 return (exact, null);
 
-            var list = Bullets(found.Select(c => $"{c.Name}, УНП {c.Unp}, счёт {c.Account}"));
+            var list = string.Join("; ", found.Select(c => $"{c.Name}, УНП {c.Unp}, счёт {c.Account}"));
             return (null, new ChatResponse(
-                $"Нашёл {Count(found.Count, "контрагента", "контрагента", "контрагентов")} по запросу «{q.CounterpartyText ?? q.Unp}»:{list}\n\n" +
+                $"Нашёл {Count(found.Count, "контрагента", "контрагента", "контрагентов")} по запросу «{q.CounterpartyText ?? q.Unp}»: {list}. " +
                 "Счета разные, а ошибка в получателе стоила бы денег, поэтому выбрать за вас не могу. Какой из них?",
                 null,
                 found.Select(c => new ChoiceItem($"cp:{c.Unp}:{c.Account}", choiceText(c), c.Bank)).ToList()));
@@ -367,12 +358,12 @@ public sealed partial class RulePlanner(TimeProvider? clock = null) : IChatModel
         if (all.Count == 0)
             return (null, Say($"Контрагента «{q.CounterpartyText ?? q.Unp}» нет, и справочник контрагентов пуст."));
 
-        var names = Bullets(all.Select(c => $"{c.Name} (УНП {c.Unp})"));
+        var names = string.Join("; ", all.Select(c => $"{c.Name} (УНП {c.Unp})"));
         var amount = q.Amount is { } a ? $" {F(a)} BYN" : "";
         return (null, new ChatResponse(
             $"Контрагента «{q.CounterpartyText ?? q.Unp}» нет в вашем справочнике — " +
             (q.IsPayment ? "платёж ему подготовить не могу, реквизиты взять неоткуда." : "платежей ему быть не может.") +
-            $"\n\nВаши контрагенты:{names}\n\nВыберите получателя или уточните название.",
+            $" Ваши контрагенты: {names}. Выберите получателя или уточните название.",
             null,
             all.Take(5).Select(c => new ChoiceItem(
                 $"cp:{c.Unp}",
