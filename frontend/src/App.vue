@@ -5,7 +5,8 @@ import { ApiError, setReauth } from './api'
 import * as gateway from './gateway'
 import type { AccountView, ClientSummaryView, ClientView, CounterpartyView, DocumentView } from './gateway'
 import * as agent from './agent'
-import type { ChoiceItem, ConfirmBlock, TurnBlock } from './agent'
+import type { ChoiceItem, ConfirmBlock, Explanation, TurnBlock } from './agent'
+import ExplanationCard from './ExplanationCard.vue'
 import { amountOf, money } from './format'
 import { useChatBubble } from './useChatBubble'
 
@@ -408,10 +409,10 @@ function openService(title: string) {
 
 interface ChatMessage {
   id: number
-  role: 'user' | 'agent' | 'trace'
+  role: 'user' | 'agent' | 'explain'
   text?: string
   blocks?: TurnBlock[]
-  trace?: string[]
+  explanation?: Explanation
   error?: boolean
 }
 
@@ -422,7 +423,26 @@ const chatLog = ref<HTMLElement>()
 const chatInput = ref<HTMLInputElement>()
 const messages = ref<ChatMessage[]>([])
 const sessionId = ref<string | null>(null)
-const decided = ref<Record<string, string>>({})
+const decided = ref<Record<string, { status: string; auditId?: string }>>({})
+const decisionText: Record<string, string> = {
+  SIGNED: 'Вы подтвердили — платёж подписан и передан в банк',
+  DECLINED: 'Вы отклонили — платёж не отправлен',
+  EXPIRED: 'Срок подтверждения истёк — платёж не отправлен',
+  UNKNOWN: 'Банк не подтвердил результат — статус уточняется, не повторяйте подпись',
+  ALREADY_PROCESSED: 'Решение по этому подтверждению уже принято',
+  HASH_MISMATCH: 'Реквизиты изменились после показа — подпись отменена, запросите подтверждение заново',
+  FAILED: 'Банк отказал в подписи — платёж не исполнен',
+}
+const now = ref(Date.now())
+setInterval(() => { now.value = Date.now() }, 15000)
+
+function expired(confirm: ConfirmBlock) {
+  return new Date(confirm.expiresAt).getTime() <= now.value
+}
+
+function clock(iso: string) {
+  return new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+}
 const suggestions = ['Какие документы на подпись?', 'Покажи остаток по счёту', 'Подготовь платёж']
 let messageSeq = 0
 const { button: bubbleButton, style: bubbleStyle, moving: bubbleMoving, start: bubbleStart, move: bubbleMove, finish: bubbleFinish, click: bubbleClick } = useChatBubble(openChat)
@@ -477,12 +497,12 @@ async function sendAgentMessage(text = query.value) {
   }
 }
 
-async function showTrace() {
+async function showExplanation() {
   if (!sessionId.value || busy.value) return
   busy.value = true
   try {
-    const response = await agent.trace(sessionId.value)
-    messages.value.push({ id: ++messageSeq, role: 'trace', trace: response.trace })
+    const response = await agent.explain(sessionId.value)
+    messages.value.push({ id: ++messageSeq, role: 'explain', explanation: response.explanation })
   } catch (error) {
     messages.value.push({ id: ++messageSeq, role: 'agent', text: describe(error), error: true })
   } finally {
@@ -503,19 +523,22 @@ async function choose(item: ChoiceItem) {
 
 async function decide(confirm: ConfirmBlock | null | undefined, decision: 'approve' | 'decline') {
   if (!confirm || busy.value) return
+  if (expired(confirm)) {
+    decided.value = { ...decided.value, [confirm.tokenId]: { status: 'EXPIRED' } }
+    return
+  }
   busy.value = true
   try {
     const result = await gateway.confirm(confirm.tokenId, decision)
-    decided.value = { ...decided.value, [confirm.tokenId]: result.status }
+    decided.value = { ...decided.value, [confirm.tokenId]: { status: result.status, auditId: result.auditId } }
     await refreshDocuments()
-    const text = result.status === 'DECLINED'
-      ? 'Платёж отклонён.'
-      : result.status === 'SIGNED'
-        ? 'Платёж подписан банком.'
-        : 'Банк не подтвердил результат. Статус уточняется — не повторяйте подпись.'
-    messages.value.push({ id: ++messageSeq, role: 'agent', text })
+    const text = decisionText[result.status] ?? `Статус: ${result.status}`
+    messages.value.push({ id: ++messageSeq, role: 'agent', text: `${text}. Решение записано в журнал аудита.` })
     notify(text)
   } catch (error) {
+    if (error instanceof ApiError && [409, 410].includes(error.status) && error.code) {
+      decided.value = { ...decided.value, [confirm.tokenId]: { status: error.code } }
+    }
     notify(describe(error))
   } finally {
     busy.value = false
@@ -623,10 +646,7 @@ async function decide(confirm: ConfirmBlock | null | undefined, decision: 'appro
         <p class="message agent">Здравствуйте! Могу показать остаток по счёту, найти документы на подпись или помочь с платежом.</p>
         <div v-if="!messages.length" class="suggestions"><button v-for="prompt in suggestions" :key="prompt" @click="sendAgentMessage(prompt)">{{ prompt }}</button></div>
         <div v-for="message in messages" :key="message.id" class="message" :class="[message.role, { failed: message.error }]">
-          <template v-if="message.role === 'trace'">
-            <b>Почему так?</b>
-            <ol class="trace"><li v-for="(step, index) in message.trace" :key="index">{{ step }}</li></ol>
-          </template>
+          <ExplanationCard v-if="message.role === 'explain' && message.explanation" :explanation="message.explanation" />
           <template v-else>
             <p v-if="message.text" class="message-text">{{ message.text }}</p>
             <template v-if="message.blocks">
@@ -644,8 +664,10 @@ async function decide(confirm: ConfirmBlock | null | undefined, decision: 'appro
                     <dt>Статус</dt><dd>{{ block.draft.document.status.name }}</dd>
                   </dl>
                 </div>
+                <ExplanationCard v-else-if="block.type === 'explain' && block.explanation" :explanation="block.explanation" />
                 <div v-else-if="block.type === 'confirm' && block.confirm" class="confirm-card">
                   <b>Подтверждение платежа</b>
+                  <p class="confirm-note">Платёж не будет отправлен без вашего явного решения. Проверьте все реквизиты.</p>
                   <dl>
                     <dt>Сумма</dt><dd>{{ money(amountOf(block.confirm.document.amount)) }} {{ block.confirm.document.currency }}</dd>
                     <dt>Получатель</dt><dd>{{ block.confirm.document.counterparty.name }}</dd>
@@ -655,20 +677,26 @@ async function decide(confirm: ConfirmBlock | null | undefined, decision: 'appro
                     <dt>Назначение</dt><dd>{{ block.confirm.document.purpose }}</dd>
                     <dt>Счёт списания</dt><dd>{{ block.confirm.document.debitAccount }}</dd>
                   </dl>
-                  <p v-if="decided[block.confirm.tokenId]" class="decided" role="status">Решение: {{ decided[block.confirm.tokenId] }}</p>
-                  <div v-else class="dialog-actions">
+                  <p v-if="block.confirm.balance" class="confirm-balance" :class="`balance-${block.confirm.balance.status}`" role="note">{{ block.confirm.balance.status === 'ok' ? '' : '⚠ ' }}{{ block.confirm.balance.text }}</p>
+                  <p v-if="decided[block.confirm.tokenId]" class="decided" role="status">
+                    {{ decisionText[decided[block.confirm.tokenId]!.status] ?? decided[block.confirm.tokenId]!.status }}
+                    <small v-if="decided[block.confirm.tokenId]!.auditId">Журнал аудита, событие {{ decided[block.confirm.tokenId]!.auditId }}</small>
+                  </p>
+                  <p v-else-if="expired(block.confirm)" class="decided expired" role="status">Срок подтверждения истёк — платёж не отправлен. Попросите помощника запросить подтверждение заново.</p>
+                  <p v-if="!decided[block.confirm.tokenId] && !expired(block.confirm)" class="confirm-expiry">Решение нужно принять до {{ clock(block.confirm.expiresAt) }}. Без ответа платёж не уйдёт.</p>
+                  <div v-if="!decided[block.confirm.tokenId] && !expired(block.confirm)" class="dialog-actions">
                     <button class="secondary" :disabled="busy" @click="decide(block.confirm, 'decline')">Отклонить</button>
                     <button class="primary" :disabled="busy" @click="decide(block.confirm, 'approve')">Подписать</button>
                   </div>
                 </div>
-                <p v-else-if="block.type === 'error'" class="block-error">{{ block.error?.message }}</p>
+                <p v-else-if="block.type === 'error'" class="block-error" role="alert">{{ block.error?.message }}</p>
               </template>
             </template>
           </template>
         </div>
         <p v-if="busy" class="message agent">Готовлю ответ…</p>
       </div>
-      <div v-if="sessionId" class="chat-tools"><button class="secondary" :disabled="busy" @click="showTrace">Почему так?</button></div>
+      <div v-if="sessionId" class="chat-tools"><button class="secondary" :disabled="busy" @click="showExplanation">Почему так?</button></div>
       <form class="chat-form" @submit.prevent="sendAgentMessage()"><input ref="chatInput" v-model="query" placeholder="Задайте вопрос" aria-label="Сообщение" maxlength="500"><button class="primary" aria-label="Отправить сообщение" :disabled="busy || !query.trim()"><Send :size="18" /></button></form>
     </section>
 

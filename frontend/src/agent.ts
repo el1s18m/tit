@@ -18,6 +18,8 @@ export interface ConfirmBlock {
   expiresAt: string
   document: DocumentView
   requiresExplicit: boolean
+  /** Debit account balance vs this payment, computed by the gateway: ok | tight | insufficient | unavailable. */
+  balance?: { status: string; text: string; formula?: string | null } | null
 }
 
 export interface ToolError {
@@ -26,14 +28,62 @@ export interface ToolError {
   retryable: boolean
 }
 
+export interface ExplanationStep {
+  number: number
+  action: string
+  result: string
+  /** ok | empty | error | clarification | confirmation | refused */
+  status: string
+  source?: string | null
+}
+
+export interface ExplanationFact {
+  text: string
+  source: string
+}
+
+export interface ExplanationAssumption {
+  text: string
+  fragile: boolean
+  warning?: string | null
+}
+
+export interface ExplanationGap {
+  /** no_data | api_error | ambiguous | incomplete | refused | limit */
+  kind: string
+  what: string
+  impact: string
+  suggestion?: string | null
+}
+
+export interface ExplanationConfirmation {
+  status: string
+  text: string
+  auditRef?: string | null
+}
+
+export interface Explanation {
+  request: string
+  summary: string
+  steps: ExplanationStep[]
+  facts: ExplanationFact[]
+  calculations: string[]
+  assumptions: ExplanationAssumption[]
+  gaps: ExplanationGap[]
+  conclusion?: string | null
+  basis: string
+  confirmation?: ExplanationConfirmation | null
+}
+
 export interface TurnBlock {
-  type: 'text' | 'choices' | 'draft' | 'confirm' | 'error' | 'data'
+  type: 'text' | 'choices' | 'draft' | 'confirm' | 'error' | 'data' | 'explain'
   text?: string | null
   items?: ChoiceItem[] | null
   draft?: DraftView | null
   confirm?: ConfirmBlock | null
   error?: ToolError | null
   data?: unknown
+  explanation?: Explanation | null
 }
 
 export interface SessionCreate {
@@ -63,3 +113,11 @@ export const sendMessage = (sessionId: string, text: string) =>
 
 export const trace = (sessionId: string) =>
   agentRequest<TraceResponse>(`/api/agent/v1/sessions/${encodeURIComponent(sessionId)}/trace`)
+
+export interface ExplainResponse {
+  sessionId: string
+  explanation: Explanation
+}
+
+export const explain = (sessionId: string) =>
+  agentRequest<ExplainResponse>(`/api/agent/v1/sessions/${encodeURIComponent(sessionId)}/explain`)

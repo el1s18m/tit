@@ -80,8 +80,16 @@ public sealed class DraftCreateTool(IBankApiClient bank, DraftStore store) : Too
         var attributes = new Dictionary<string, string?>(StringComparer.Ordinal);
         if (sourceDocument is not null)
         {
+            // Copy the payee and payment requisites, but not what the bank stamped on the old
+            // document (reference, received/executed dates) or its number and date.
             foreach (var attribute in sourceDocument.Attributes)
-                attributes[attribute.EnumName] = attribute.Value;
+            {
+                if (!DraftRequisites.SystemOnly.Contains(attribute.EnumName))
+                    attributes[attribute.EnumName] = attribute.Value;
+            }
+
+            attributes["COMMON_COLUMNS_DOC_DATE"] = DateTime.UtcNow.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+            attributes["COMMON_COLUMNS_DOC_NUMBER"] = (documentId % 10_000_000).ToString(CultureInfo.InvariantCulture);
         }
 
         if (!string.IsNullOrWhiteSpace(requestedAmount))

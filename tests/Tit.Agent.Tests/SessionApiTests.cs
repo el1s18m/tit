@@ -173,7 +173,7 @@ public sealed class SessionApiTests
     {
         using var host = new AgentHost(new ConfirmModel(), new ConfirmToolClient());
         var response = await Client(host).PostAsJsonAsync(
-            "/api/agent/v1/sessions/s1/messages", new { text = "подготовь платёж" });
+            "/api/agent/v1/sessions/s1/messages", new { text = "подготовь платёж ООО Бета 3400" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

@@ -15,6 +15,7 @@ public static class SessionEndpoints
         group.MapPost("/", CreateAsync);
         group.MapPost("/{id}/messages", MessageAsync);
         group.MapGet("/{id}/trace", TraceAsync);
+        group.MapGet("/{id}/explain", ExplainAsync);
 
         return app;
     }
@@ -69,6 +70,29 @@ public static class SessionEndpoints
             return Results.NotFound();
 
         return Results.Ok(new TraceResponse(session.Trace));
+    }
+
+    /// <summary>
+    /// "Почему так?" for the current scenario: steps, facts with their source call,
+    /// calculations, assumptions, gaps with their effect, and the confirmation record.
+    /// </summary>
+    private static async Task<IResult> ExplainAsync(
+        string id, ClaimsPrincipal user, SessionStore sessions, ToolLoop loop, HttpContext http,
+        CancellationToken ct)
+    {
+        var clientId = ResolveClientId(user);
+        if (clientId is null)
+            return Results.Json(new { error = "В токене нет валидного client_id/sub." }, statusCode: 401);
+
+        var session = sessions.Get(id);
+        if (session is null || session.ClientId != clientId.Value)
+            return Results.NotFound();
+
+        session.AccessToken = http.Request.Headers.Authorization.ToString()
+            .Replace("Bearer ", "", StringComparison.Ordinal);
+
+        var explanation = await loop.ExplainAsync(session, ct);
+        return Results.Ok(new ExplainResponse(session.Id, explanation));
     }
 
     private static long? ResolveClientId(ClaimsPrincipal user)

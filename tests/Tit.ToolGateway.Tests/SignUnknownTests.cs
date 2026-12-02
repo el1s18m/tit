@@ -27,6 +27,9 @@ public sealed class SignUnknownTests
                 ["COMMON_COLUMNS_CUSTOMER_ACCOUNT"] = "BY02BPSB30121962750139330010"
             }, "READY");
         _store.Put(draft);
+        // The service re-reads the document from the bank before signing.
+        _fake.Documents.Add(FakeBankApiClient.Document(555, "3400.00",
+            ("COMMON_COLUMNS_CUSTOMER_ACCOUNT", "BY02BPSB30121962750139330010")));
         return draft;
     }
 

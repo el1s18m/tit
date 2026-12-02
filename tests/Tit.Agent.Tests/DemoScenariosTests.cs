@@ -175,10 +175,12 @@ public sealed class DemoScenariosTests
     public async Task Why_question_gets_an_explanation_block()
     {
         using var scenario = new Scenario();
-        var json = await Ask(scenario, "почему такой прогноз?");
+        await Ask(scenario, "какой у меня баланс?");
+        var json = await Ask(scenario, "почему ты так решил?");
 
-        Assert.Contains("blocks", json);
-        Assert.Contains("допущения", json);
+        Assert.Contains("\"explain\"", json);
+        Assert.Contains("24950.00", json);
+        Assert.Contains("accounts.get_balance", json);
     }
 
     [Fact]
