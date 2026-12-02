@@ -232,13 +232,13 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                     audit?.Write("TOOL_CALL_DENIED", session.Id, session.ClientId, call.Name, "TOOL_NOT_ALLOWED");
                     blocks.Add(new TurnBlock("error", Error: refusal with
                     {
-                        Message = $"{refusal.Message} {ErrorExplainer.Cause(refusal).Suggestion}"
+                        Message = $"{refusal.Message} {ErrorPresenter.Describe(null, refusal).Suggestion}"
                     }));
                     turn.Steps.Add(new TraceStep("refused", call.Name,
                         $"Модель предложила «{call.Name}»",
                         "отклонено защитной политикой: инструмент не активен на этом шаге",
                         "refused", null, [], [], [],
-                        [ErrorExplainer.Gap(call.Name, refusal)]));
+                        [ErrorPresenter.Gap(call.Name, refusal)]));
                     session.Messages.Add(new ChatMessage("tool",
                         UntrustedContent.Wrap("tool-error",
                             JsonSerializer.Serialize(ToolResult.FailResult(
@@ -278,7 +278,7 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                     var error = result.Error ?? new ToolError("BANK_ERROR", $"Не удалось выполнить {call.Name}.", false);
                     blocks.Add(new TurnBlock("error", Error: error with
                     {
-                        Message = ErrorExplainer.UserMessage(call.Name, error)
+                        Message = ErrorPresenter.Message(call.Name, error)
                     }));
                     session.Messages.Add(new ChatMessage("tool",
                         UntrustedContent.Wrap(call.Name, JsonSerializer.Serialize(result, ToolMessageJson)),
@@ -331,13 +331,13 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
     private void Fail(
         AgentSession session, TurnTrace turn, List<TurnBlock> blocks, List<string> trace, string what, ToolError error)
     {
-        var shown = error with { Message = ErrorExplainer.UserMessage(what, error) };
+        var shown = error with { Message = ErrorPresenter.Message(what, error) };
         blocks.Add(new TurnBlock("error", Error: shown));
         turn.Steps.Add(new TraceStep("failure", null,
             what == "model" ? "Разбор запроса языковой моделью" : "Обращение к сервису доступа к банку",
-            $"ошибка: {ErrorExplainer.Cause(error).Cause}",
+            $"ошибка: {ErrorPresenter.Describe(what, error).Cause}",
             "error", null, [], [], [],
-            [ErrorExplainer.Gap(what, error)]));
+            [ErrorPresenter.Gap(what, error)]));
         turn.FinalAnswer ??= shown.Message;
         trace.Add($"{error.Code}");
         audit?.Write(error.Code, session.Id, session.ClientId, what, error.Message);

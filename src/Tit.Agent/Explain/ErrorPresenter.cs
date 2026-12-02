@@ -3,10 +3,12 @@ using Tit.ToolContracts;
 namespace Tit.Agent.Explain;
 
 /// <summary>
-/// Turns an error code into plain language: what I could not do, why, what it means for
-/// the answer, and what the person can do now. No stack traces, no HTTP jargon alone.
+/// Turns an error code into plain language: what the person tried to do, why it failed,
+/// what it means for the answer, and what they can do now. Raw bank messages, JSON paths
+/// and error codes never reach the person; only <c>REJECTED</c> keeps the bank's own
+/// Russian validation text because it names the exact value to fix.
 /// </summary>
-public static class ErrorExplainer
+public static class ErrorPresenter
 {
     /// <summary>What the step was meant to achieve, as "не удалось …".</summary>
     public static string Purpose(string? tool) => tool switch
@@ -26,7 +28,7 @@ public static class ErrorExplainer
         "confirmations.get_status" => "проверить статус подтверждения",
         "model" => "разобрать запрос",
         "gateway" => "обратиться к банковским сервисам",
-        _ => $"выполнить шаг «{tool}»"
+        _ => "выполнить действие"
     };
 
     /// <summary>How the failure changes the result the person gets.</summary>
@@ -48,10 +50,11 @@ public static class ErrorExplainer
         _ => "Поэтому этот шаг пропущен."
     };
 
-    public static (string Cause, string? Suggestion) Cause(ToolError error) => error.Code switch
+    public static (string Cause, string? Suggestion) Describe(string? tool, ToolError error) => error.Code switch
     {
-        "BANK_ERROR" => ("банк вернул внутреннюю ошибку (сбой на стороне банка, а не в вашем запросе)",
-            "Повторите запрос через минуту; данные в кабинете при этом не изменились."),
+        "BANK_ERROR" or "INTERNAL_ERROR" =>
+            ("банк вернул внутреннюю ошибку (сбой на стороне банка, а не в вашем запросе)",
+                "Повторите через минуту; данные в кабинете не изменились."),
         "TIMEOUT" => ("банк не ответил за отведённое время",
             "Повторите запрос через минуту."),
         "BANK_UNAUTHORIZED" or "UNAUTHORIZED" => ("доступ к банку не подтверждён (сессия истекла или недействительна)",
@@ -64,40 +67,38 @@ public static class ErrorExplainer
             "Создайте новый черновик."),
         "REJECTED" => ($"банк отклонил данные как некорректные: {error.Message}",
             "Исправьте указанное значение и повторите."),
-        "INVALID_ARGUMENTS" => ($"параметры запроса не прошли проверку ({error.Message})",
-            "Уточните параметры: период, счёт, контрагента или сумму."),
+        "INVALID_ARGUMENTS" => ("в запросе не хватило или не подошли параметры",
+            "Уточните период, счёт, контрагента или сумму."),
         "INVALID_AMOUNT" => ("сумма указана не числом или некорректна", "Укажите сумму цифрами, например 3400.00."),
         "AMOUNT_CONFLICT" => (error.Message, "Скажите, какую сумму использовать."),
         "DRAFT_INCOMPLETE" => (error.Message, "Назовите недостающие реквизиты — после этого я запрошу подтверждение."),
         "DRAFT_NOT_FOUND" => ("черновик не найден в этой сессии", "Создайте черновик заново."),
         "INVALID_STATE" => (error.Message, "Создайте новый черновик или дождитесь завершения текущего подтверждения."),
         "TOOL_NOT_ALLOWED" or "STEP_NOT_ALLOWED" or "TOOL_NOT_EXPOSED" or "POLICY_DENIED" =>
-            ("это действие запрещено защитной политикой на текущем шаге диалога",
-                "Сначала завершите текущий шаг (например, подтверждение платежа)."),
+            ("это действие недоступно на текущем шаге", "Сначала завершите текущий шаг."),
         "GATEWAY_UNAVAILABLE" => ("сервис доступа к банку недоступен", "Повторите позже."),
         "MODEL_UNAVAILABLE" => ("языковая модель сейчас недоступна", "Повторите позже или воспользуйтесь разделами кабинета."),
-        "EMPTY_RESULT" or "INVALID_RESULT" => ("сервис вернул ответ неизвестного формата", "Повторите запрос."),
-        "INTERNAL_ERROR" => ("внутренняя ошибка инструмента", "Повторите позже."),
-        _ => (string.IsNullOrWhiteSpace(error.Message) ? $"ошибка {error.Code}" : error.Message, null)
+        "EMPTY_RESULT" or "INVALID_RESULT" => ("сервис вернул ответ непонятного формата", "Повторите запрос."),
+        _ => ("не удалось выполнить действие", "Повторите запрос или уточните данные.")
     };
 
     /// <summary>The message shown in the chat right away.</summary>
-    public static string UserMessage(string? tool, ToolError error)
+    public static string Message(string? tool, ToolError error)
     {
-        var (cause, suggestion) = Cause(error);
+        var (cause, suggestion) = Describe(tool, error);
         var text = $"Не удалось {Purpose(tool)}: {cause}. {Consequence(tool)}";
         return suggestion is null ? text : $"{text} {suggestion}";
     }
 
     public static ExplanationGap Gap(string? tool, ToolError error)
     {
-        var (cause, suggestion) = Cause(error);
+        var (cause, suggestion) = Describe(tool, error);
         var kind = error.Code is "TOOL_NOT_ALLOWED" or "STEP_NOT_ALLOWED" or "TOOL_NOT_EXPOSED" or "POLICY_DENIED"
             ? "refused"
             : error.Code is "DRAFT_INCOMPLETE" ? "incomplete" : "api_error";
         return new ExplanationGap(
             kind,
-            $"Не удалось {Purpose(tool)}: {cause} (код {error.Code}).",
+            $"Не удалось {Purpose(tool)}: {cause}.",
             Consequence(tool),
             suggestion);
     }

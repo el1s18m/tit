@@ -9,7 +9,8 @@
       "Tit.BankMock/1.0.0": {
         "dependencies": {
           "Microsoft.AspNetCore.Authentication.JwtBearer": "10.0.11",
-          "Microsoft.EntityFrameworkCore.Sqlite": "10.0.11"
+          "Microsoft.EntityFrameworkCore.Sqlite": "10.0.11",
+          "Tit.Bank.Contracts": "1.0.0"
         },
         "runtime": {
           "Tit.BankMock.dll": {}
@@ -326,6 +327,14 @@
             "fileVersion": "8.19.2.26195"
           }
         }
+      },
+      "Tit.Bank.Contracts/1.0.0": {
+        "runtime": {
+          "Tit.Bank.Contracts.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
       }
     }
   },
@@ -474,6 +483,11 @@
       "sha512": "sha512-gqhDC/icByKEutygpr+OFgAmjwTVowyzFjWB8K0q1ww8uFj5a1BQNL+QvijUl9uhq4p8OdDwcAIrjVC+eC9FVA==",
       "path": "system.identitymodel.tokens.jwt/8.19.2",
       "hashPath": "system.identitymodel.tokens.jwt.8.19.2.nupkg.sha512"
+    },
+    "Tit.Bank.Contracts/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
     }
   }
 }

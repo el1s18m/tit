@@ -41,7 +41,7 @@ public static class ResultInterpreter
         if (!result.Ok)
         {
             var error = result.Error ?? new ToolError("BANK_ERROR", "Неизвестная ошибка.", false);
-            var gap = ErrorExplainer.Gap(tool, error);
+            var gap = ErrorPresenter.Gap(tool, error);
             if (result.Meta?.Retries is { Count: > 0 } failedRetries)
             {
                 gap = gap with
@@ -53,7 +53,7 @@ public static class ResultInterpreter
                 gap.Kind == "refused" ? "refused" : "tool",
                 tool,
                 ActionOf(tool, args),
-                $"ошибка: {ErrorExplainer.Cause(error).Cause}",
+                $"ошибка: {ErrorPresenter.Describe(tool, error).Cause}",
                 gap.Kind == "refused" ? "refused" : "error",
                 requestId, [], [], [], [gap]);
         }
