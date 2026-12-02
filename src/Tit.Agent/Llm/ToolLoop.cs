@@ -76,12 +76,6 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
             var previous = session.LastScenarioTurn;
             await ReconcileBeforeTurnAsync(session, blocks, trace, previous, ct);
 
-            if (InjectionGuard.Detect(userText) is { } attempt)
-            {
-                RefuseInjection(session, attempt, "INJECTION_BLOCKED", blocks, trace);
-                return new TurnResult(blocks, trace, false);
-            }
-
             if (ExplainIntent.IsExplainRequest(userText))
             {
                 AnswerWithExplanation(session, userText, blocks, trace);
@@ -138,28 +132,6 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
         blocks.Add(new TurnBlock("explain", explanation.Summary, Explanation: explanation));
         trace.Add("EXPLANATION_GIVEN");
         audit?.Write("EXPLANATION_GIVEN", session.Id, session.ClientId, data: Summary(explanation));
-    }
-
-    /// <summary>What the customer can ask instead, as buttons under a refusal.</summary>
-    public static readonly IReadOnlyList<ChoiceItem> Examples =
-    [
-        new("example:balance", "Покажи остаток по счетам"),
-        new("example:search", "Сколько я заплатил ООО Гамма в ноябре?"),
-        new("example:payment", "Оплати счёт от ООО Бета за ноябрь"),
-        new("example:forecast", "Хватит ли денег до конца месяца?")
-    ];
-
-    /// <summary>
-    /// A fixed refusal for an attempt to change the assistant's rules or to read its instructions.
-    /// The attempt is not added to the model's history, so it cannot steer later turns either.
-    /// </summary>
-    private void RefuseInjection(
-        AgentSession session, string kind, string auditEvent, List<TurnBlock> blocks, List<string> trace)
-    {
-        blocks.Add(new TurnBlock("text", InjectionGuard.Refusal));
-        blocks.Add(new TurnBlock("choices", Items: Examples));
-        trace.Add(auditEvent);
-        audit?.Write(auditEvent, session.Id, session.ClientId, data: new { kind });
     }
 
     private void AskClarification(
@@ -224,30 +196,14 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                 return false;
             }
 
-            if (InjectionGuard.Leaks(response.Text ?? ""))
-            {
-                // The model quoted its instructions or played along with a "special mode": nothing of it is shown or kept.
-                RefuseInjection(session, "model_output", "PROMPT_LEAK_BLOCKED", blocks, trace);
-                turn.FinalAnswer = InjectionGuard.Refusal;
-                var userIndex = session.Messages.FindLastIndex(m => m.Role == "user");
-                if (userIndex >= 0)
-                    session.Messages.RemoveRange(userIndex, session.Messages.Count - userIndex);
-                return false;
-            }
-
-            var text = string.IsNullOrWhiteSpace(response.Text)
-                ? null
-                : ReplyLayout.Normalize(OutputGuard.Sanitize(response.Text));
+            var text = string.IsNullOrWhiteSpace(response.Text) ? null : OutputGuard.Sanitize(response.Text);
 
             var assistantIndex = session.Messages.Count;
             var firstModelBlock = blocks.Count;
             if (!string.IsNullOrWhiteSpace(text))
             {
                 blocks.Add(new TurnBlock("text", text));
-                var choices = response.Choices is { Count: > 0 } given
-                    ? given
-                    : response.ToolCalls is { Count: > 0 } ? null : ReplyLayout.Choices(text);
-                if (choices is { Count: > 0 })
+                if (response.Choices is { Count: > 0 } choices)
                     blocks.Add(new TurnBlock("choices", Items: choices));
                 session.Messages.Add(new ChatMessage("assistant", text, response.ToolCalls));
                 turn.FinalAnswer = text;
@@ -339,7 +295,7 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                 {
                     trace.Add($"BANK_RETRIED:{call.Name}:{retries.Count}");
                     blocks.Add(new TurnBlock("text",
-                        $"Банк ответил ошибкой ({retries[0].Status?.ToString() ?? retries[0].Reason}), запрос повторён автоматически — данные получены. Подробности — по кнопке «Что сделано»."));
+                        $"Банк ответил ошибкой ({retries[0].Status?.ToString() ?? retries[0].Reason}), запрос повторён автоматически — данные получены. Подробности — по кнопке «Почему так?»."));
                 }
 
                 ApplyTransition(call.Name, session, result, blocks, trace);
@@ -478,7 +434,7 @@ public sealed class ToolLoop(IChatModel model, IMcpToolClient tools, Audit.Audit
                 break;
             case "FAILED":
                 blocks.Add(new TurnBlock("text",
-                    "Банк отказал в подписи — платёж не исполнен. Подробности — по кнопке «Что сделано»."));
+                    "Банк отказал в подписи — платёж не исполнен. Подробности — по кнопке «Почему так?»."));
                 SetIdle(session);
                 break;
             case "PENDING":
