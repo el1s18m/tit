@@ -461,6 +461,21 @@ public sealed partial class FullStackTests : IDisposable
     {
         public Task<ChatResponse> CompleteAsync(ChatRequest request, CancellationToken ct)
         {
+            var last = request.Messages[^1];
+            if (last.Role == "user" && last.Content == "Оплати ООО Гамма 500 BYN")
+                return Task.FromResult(ScriptModel.Say("Подготовить черновик платежа?"));
+
+            if (last.Role == "user" && last.Content == "да")
+                return Task.FromResult(ScriptModel.Call("documents.save", new
+                {
+                    attributes = new
+                    {
+                        amount = 500,
+                        currency = "BYN",
+                        counterpartyName = "ООО Гамма"
+                    }
+                }));
+
             return request.Messages[^1].Role == "user"
                 ? Task.FromResult(ScriptModel.Call("documents.save", new
                 {
@@ -487,6 +502,20 @@ public sealed partial class FullStackTests : IDisposable
             .PostAsJsonAsync($"/api/agent/v1/sessions/{session}/messages", new { text });
         response.EnsureSuccessStatusCode();
         return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+    }
+
+    [Fact]
+    public async Task Affirmative_reply_saves_a_draft_with_numeric_amount_and_counterparty_name()
+    {
+        Assert.Contains("Подготовить черновик платежа?", Text(await Human("Оплати ООО Гамма 500 BYN")));
+
+        var reply = await Human("да");
+
+        Assert.Equal("DRAFT", reply["state"]!.GetValue<string>());
+        var document = Block(reply, "draft")["draft"]!["document"]!;
+        Assert.Equal("500.00", document["amount"]!.GetValue<string>());
+        Assert.Equal("BYN", document["currency"]!.GetValue<string>());
+        Assert.Equal("ООО Гамма", document["counterparty"]!["name"]!.GetValue<string>());
     }
 
     [Fact]

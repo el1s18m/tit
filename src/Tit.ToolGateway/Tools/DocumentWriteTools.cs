@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Tit.ToolContracts;
 using Tit.ToolGateway.Bank;
@@ -14,7 +15,12 @@ public sealed class DocumentsSaveTool(IBankApiClient bank, DraftStore store) : T
 {
     public override ToolDescriptor Descriptor { get; } = new(
         "documents.save",
-        "Создаёт или обновляет черновик платежа из полного набора реквизитов. Без draftId создаёт новый.",
+        """
+        Создаёт или обновляет черновик платежа. Без draftId создаёт новый.
+        Передавай реквизиты внутри attributes: amount (число или строка с десятичной точкой),
+        currency, purpose, recipient, unp, recipientAccount, bic, debitAccount, docDate (ДД.ММ.ГГГГ).
+        Остальные реквизиты передавай строками. Не подставляй вымышленные значения.
+        """,
         Schemas.Parse("""
         {
           "type": "object",
@@ -23,7 +29,7 @@ public sealed class DocumentsSaveTool(IBankApiClient bank, DraftStore store) : T
             "attributes": {
               "type": "object",
               "minProperties": 1,
-              "additionalProperties": { "type": ["string", "null"] }
+              "additionalProperties": { "type": ["string", "number", "null"] }
             }
           },
           "required": ["attributes"],
@@ -37,15 +43,37 @@ public sealed class DocumentsSaveTool(IBankApiClient bank, DraftStore store) : T
     {
         var meta = ToolMeta.Create(Guid.NewGuid().ToString("N"));
 
-        var raw = args.GetProperty("attributes")
-            .EnumerateObject()
-            .ToDictionary(
-                p => p.Name,
-                p => p.Value.ValueKind == JsonValueKind.Null ? null : p.Value.GetString(),
-                StringComparer.Ordinal);
+        var raw = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var property in args.GetProperty("attributes").EnumerateObject())
+        {
+            string? value;
+            switch (property.Value.ValueKind)
+            {
+                case JsonValueKind.Null:
+                    value = null;
+                    break;
+                case JsonValueKind.String:
+                    value = property.Value.GetString();
+                    break;
+                case JsonValueKind.Number when DocumentAttributes.IsAmount(property.Name):
+                    if (!property.Value.TryGetDecimal(out var amount))
+                        return Fail("INVALID_AMOUNT", "Сумма вне допустимого диапазона.", false, meta);
+
+                    value = amount.ToString(CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    return Fail("INVALID_ARGUMENTS", "Реквизиты платежа, кроме суммы, должны быть переданы текстом.", false, meta);
+            }
+
+            if (!raw.TryAdd(property.Name, value))
+                return Fail("INVALID_ARGUMENTS", "Один и тот же реквизит платежа передан дважды.", false, meta);
+        }
 
         if (!DocumentAttributes.TryNormalize(raw, out var attributes, out var error))
-            return Fail("INVALID_ARGUMENTS", error!, false, meta);
+        {
+            var code = error == DocumentAttributes.InvalidAmountMessage ? "INVALID_AMOUNT" : "INVALID_ARGUMENTS";
+            return Fail(code, error!, false, meta);
+        }
 
         long? draftId = args.TryGetProperty("draftId", out var id) ? id.GetInt64() : null;
 
