@@ -77,8 +77,19 @@ public sealed partial class FullStackTests : IDisposable
                 services.AddHttpClient("gateway", http => http.BaseAddress = gatewayBase)
                     .ConfigurePrimaryHttpMessageHandler(() => _gateway.Server.CreateHandler());
             }));
+        _human = new WebApplicationFactory<Tit.Agent.Program>().WithWebHostBuilder(b =>
+        {
+            b.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IChatModel>();
+                services.AddSingleton<IChatModel, HumanAttributeNamesModel>();
+                services.AddHttpClient("gateway", http => http.BaseAddress = gatewayBase)
+                    .ConfigurePrimaryHttpMessageHandler(() => _gateway.Server.CreateHandler());
+            });
+        });
     }
 
+    private readonly WebApplicationFactory<Tit.Agent.Program> _human;
     private readonly WebApplicationFactory<Tit.Agent.Program> _offline;
 
     /// <summary>Scripted model: search Бета's payments → draft from the 3400.00 one → ask for confirmation.</summary>
@@ -277,7 +288,8 @@ public sealed partial class FullStackTests : IDisposable
         var reply = await Offline("Сколько я заплатил Гамме в ноябре?");
 
         Assert.Equal("BANK_ERROR", Block(reply, "error")["error"]!["code"]!.GetValue<string>());
-        Assert.Contains("Не удалось получить данные из банка", Text(reply));
+        Assert.Contains("Не удалось", Block(reply, "error")["error"]!["message"]!.GetValue<string>());
+        Assert.Empty(Text(reply));
     }
 
     // ------------------------------------------------------------ retries
@@ -434,8 +446,65 @@ public sealed partial class FullStackTests : IDisposable
                                                       && f["text"]!.GetValue<string>().Contains("ООО Бета"));
     }
 
+    [Fact]
+    public async Task Empty_search_names_the_period_and_offers_to_expand_it()
+    {
+        var reply = await Offline("Сколько я заплатил Гамме в феврале?");
+        var text = Text(reply);
+        Assert.Contains("феврал", text);
+        Assert.Contains("не нашлось", text);
+        Assert.Contains("расширить период", text);
+    }
+
+    private sealed class HumanAttributeNamesModel : IChatModel
+    {
+        public Task<ChatResponse> CompleteAsync(ChatRequest request, CancellationToken ct)
+        {
+            return request.Messages[^1].Role == "user"
+                ? Task.FromResult(ScriptModel.Call("documents.save", new
+                {
+                    attributes = new Dictionary<string, string?>
+                    {
+                        ["amount"] = "4200.00",
+                        ["currency"] = "BYN",
+                        ["purpose"] = "Оплата по договору",
+                        ["recipient"] = "ООО Гамма",
+                        ["unp"] = "100000222",
+                        ["recipientAccount"] = "BY00BPSB30121962750139330088",
+                        ["bic"] = "BPSBBY2X",
+                        ["debitAccount"] = DemoBank.Account,
+                        ["docDate"] = "02.12.2026"
+                    }
+                }))
+                : Task.FromResult(ScriptModel.Say("Черновик платежа подготовлен. Проверьте реквизиты."));
+        }
+    }
+
+    private async Task<JsonNode> Human(string text, string session = "human")
+    {
+        var response = await Authorized(_human.CreateClient())
+            .PostAsJsonAsync($"/api/agent/v1/sessions/{session}/messages", new { text });
+        response.EnsureSuccessStatusCode();
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+    }
+
+    [Fact]
+    public async Task Human_attribute_names_create_a_real_draft_through_bank_and_gateway()
+    {
+        var reply = await Human("Переведи 4200 BYN ООО Гамма");
+
+        var draft = Block(reply, "draft")["draft"]!;
+        Assert.Equal("4200.00", draft["document"]!["amount"]!.GetValue<string>());
+        Assert.Equal("ООО Гамма", draft["document"]!["counterparty"]!["name"]!.GetValue<string>());
+
+        var text = Text(reply);
+        Assert.DoesNotContain("read-only", text);
+        Assert.DoesNotContain("BANK_ERROR", text);
+    }
+
     public void Dispose()
     {
+        _human.Dispose();
         _agent.Dispose();
         _gateway.Dispose();
         _offline.Dispose();

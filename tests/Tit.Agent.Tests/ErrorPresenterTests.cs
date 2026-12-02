@@ -6,6 +6,14 @@ namespace Tit.Agent.Tests;
 public sealed class ErrorPresenterTests
 {
     [Fact]
+    public void Rejected_technical_details_are_hidden_in_chat_and_explanation()
+    {
+        var error = new ToolError("REJECTED", "Ошибка documents.save: COMMON_COLUMNS_AMOUNT", false);
+        Assert.DoesNotContain("documents.save", ErrorPresenter.Message("documents.save", error));
+        Assert.DoesNotContain("COMMON_COLUMNS_AMOUNT", ErrorPresenter.Gap("documents.save", error).What);
+    }
+
+    [Fact]
     public void Invalid_arguments_hide_json_path_and_code()
     {
         var error = new ToolError("INVALID_ARGUMENTS", "$.limit: above maximum 100", false);

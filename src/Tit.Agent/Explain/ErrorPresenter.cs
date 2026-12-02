@@ -50,6 +50,14 @@ public static class ErrorPresenter
         _ => "Поэтому этот шаг пропущен."
     };
 
+    private static string ValidationDetail(ToolError error, string fallback)
+    {
+        var detail = error.Message.Trim().TrimEnd('.');
+        return detail.Length > 0 && detail.All(c => char.IsWhiteSpace(c) || char.IsDigit(c)
+            || c is >= 'А' and <= 'я' or 'ё' or 'Ё' or ',' or '.' or '-' or '«' or '»' or ':' or '(' or ')')
+            ? detail : fallback;
+    }
+
     public static (string Cause, string? Suggestion) Describe(string? tool, ToolError error) => error.Code switch
     {
         "BANK_ERROR" or "INTERNAL_ERROR" =>
@@ -65,15 +73,15 @@ public static class ErrorPresenter
             "Проверьте номер счёта или документа."),
         "CONFLICT" => ("документ в статусе, который не позволяет это действие (например, уже подписан или исполнен)",
             "Создайте новый черновик."),
-        "REJECTED" => ($"банк отклонил данные как некорректные: {error.Message}",
+        "REJECTED" => ($"банк отклонил данные как некорректные: {ValidationDetail(error, "проверьте реквизиты платежа")}",
             "Исправьте указанное значение и повторите."),
         "INVALID_ARGUMENTS" => ("в запросе не хватило или не подошли параметры",
             "Уточните период, счёт, контрагента или сумму."),
         "INVALID_AMOUNT" => ("сумма указана не числом или некорректна", "Укажите сумму цифрами, например 3400.00."),
-        "AMOUNT_CONFLICT" => (error.Message, "Скажите, какую сумму использовать."),
-        "DRAFT_INCOMPLETE" => (error.Message, "Назовите недостающие реквизиты — после этого я запрошу подтверждение."),
+        "AMOUNT_CONFLICT" => (ValidationDetail(error, "указаны разные суммы платежа"), "Скажите, какую сумму использовать."),
+        "DRAFT_INCOMPLETE" => (ValidationDetail(error, "в черновике не хватает реквизитов"), "Назовите недостающие реквизиты — после этого я запрошу подтверждение."),
         "DRAFT_NOT_FOUND" => ("черновик не найден в этой сессии", "Создайте черновик заново."),
-        "INVALID_STATE" => (error.Message, "Создайте новый черновик или дождитесь завершения текущего подтверждения."),
+        "INVALID_STATE" => (ValidationDetail(error, "текущее состояние черновика не позволяет выполнить действие"), "Создайте новый черновик или дождитесь завершения текущего подтверждения."),
         "TOOL_NOT_ALLOWED" or "STEP_NOT_ALLOWED" or "TOOL_NOT_EXPOSED" or "POLICY_DENIED" =>
             ("это действие недоступно на текущем шаге", "Сначала завершите текущий шаг."),
         "GATEWAY_UNAVAILABLE" => ("сервис доступа к банку недоступен", "Повторите позже."),
